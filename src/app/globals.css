@@ -1,28 +1,72 @@
 @import "tailwindcss";
+@import "tw-animate-css";
 
-@layer base {
-  :root {
-    --background: 240 10% 3.9%;
-    --foreground: 0 0% 98%;
-    --card: 240 10% 5.5%;
-    --card-foreground: 0 0% 98%;
-    --popover: 240 10% 5.5%;
-    --popover-foreground: 0 0% 98%;
-    --primary: 0 0% 98%;
-    --primary-foreground: 240 5.9% 10%;
-    --secondary: 240 4.8% 11%;
-    --secondary-foreground: 0 0% 98%;
-    --muted: 240 4.8% 12%;
-    --muted-foreground: 240 5% 60%;
-    --accent: 240 4.8% 14%;
-    --accent-foreground: 0 0% 98%;
-    --destructive: 0 62.8% 45%;
-    --destructive-foreground: 0 0% 98%;
-    --border: 240 4.5% 16%;
-    --input: 240 4.5% 16%;
-    --ring: 240 4.9% 83.9%;
-    --radius: 0.625rem;
-  }
+@theme inline {
+  /* shadcn/base-ui token bridge */
+  --color-background: hsl(var(--background));
+  --color-foreground: hsl(var(--foreground));
+  --color-card: hsl(var(--card));
+  --color-card-foreground: hsl(var(--card-foreground));
+  --color-popover: hsl(var(--popover));
+  --color-popover-foreground: hsl(var(--popover-foreground));
+  --color-primary: hsl(var(--primary));
+  --color-primary-foreground: hsl(var(--primary-foreground));
+  --color-secondary: hsl(var(--secondary));
+  --color-secondary-foreground: hsl(var(--secondary-foreground));
+  --color-muted: hsl(var(--muted));
+  --color-muted-foreground: hsl(var(--muted-foreground));
+  --color-accent: hsl(var(--accent));
+  --color-accent-foreground: hsl(var(--accent-foreground));
+  --color-destructive: hsl(var(--destructive));
+  --color-destructive-foreground: hsl(var(--destructive-foreground));
+  --color-border: hsl(var(--border));
+  --color-input: hsl(var(--input));
+  --color-ring: hsl(var(--ring));
+
+  /* Product palette */
+  --color-canvas: #0b0d10;
+  --color-sidebar: #101318;
+  --color-surface: #151a21;
+  --color-surface-2: #1b212b;
+  --color-line: #252c36;
+  --color-ink: #f5f7fa;
+  --color-ink-2: #9ba4b0;
+  --color-ink-3: #697586;
+  --color-brand: #8b9cf7;
+  --color-success: #22c55e;
+  --color-warning: #f59e0b;
+  --color-danger: #ef4444;
+
+  --radius-sm: calc(var(--radius) - 4px);
+  --radius-md: calc(var(--radius) - 2px);
+  --radius-lg: var(--radius);
+  --radius-xl: calc(var(--radius) + 4px);
+
+  --font-heading: var(--font-inter);
+  --font-sans: var(--font-inter);
+}
+
+:root {
+  --background: 220 18% 5%;
+  --foreground: 210 20% 98%;
+  --card: 216 22% 11%;
+  --card-foreground: 210 20% 98%;
+  --popover: 216 22% 11%;
+  --popover-foreground: 210 20% 98%;
+  --primary: 231 87% 76%;
+  --primary-foreground: 220 18% 7%;
+  --secondary: 218 23% 14%;
+  --secondary-foreground: 210 20% 98%;
+  --muted: 216 22% 11%;
+  --muted-foreground: 214 12% 65%;
+  --accent: 218 23% 14%;
+  --accent-foreground: 210 20% 98%;
+  --destructive: 0 84% 60%;
+  --destructive-foreground: 0 0% 98%;
+  --border: 216 19% 18%;
+  --input: 216 19% 18%;
+  --ring: 231 87% 76%;
+  --radius: 0.75rem;
 }
 
 @layer base {
@@ -32,31 +76,125 @@
 
   html {
     color-scheme: dark;
+    scroll-behavior: smooth;
   }
 
   body {
-    background-color: #070709;
-    color: #f4f4f5;
-    font-feature-settings: "rlig" 1, "calt" 1;
+    background-color: #0b0d10;
+    color: #f5f7fa;
+    font-feature-settings: "cv02", "cv03", "cv04", "cv11";
     -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+    text-rendering: optimizeLegibility;
+  }
+
+  ::selection {
+    background: rgb(139 156 247 / 0.28);
+    color: #f5f7fa;
+  }
+
+  /* Keyboard focus fallback for elements without a component ring. */
+  :where(a, button, input, textarea, select, [role="button"], [tabindex]):focus-visible {
+    outline: 2px solid rgb(139 156 247 / 0.75);
+    outline-offset: 2px;
+  }
+
+  /* Remove the fallback where the component supplies its own ring. */
+  :where([data-slot="button"], [data-slot="input"], [data-slot="textarea"],
+         [data-slot="select-trigger"], [data-slot="switch"], [data-slot="tabs-trigger"],
+         [data-slot="dropdown-menu-item"]):focus-visible {
+    outline: none;
   }
 }
 
-/* Subtle custom scrollbar */
+/* Refined scrollbars */
 ::-webkit-scrollbar {
-  width: 6px;
-  height: 6px;
+  width: 8px;
+  height: 8px;
 }
 
 ::-webkit-scrollbar-track {
-  background: #09090b;
+  background: transparent;
 }
 
 ::-webkit-scrollbar-thumb {
-  background: #27272a;
+  background: #252c36;
+  border: 2px solid #0b0d10;
   border-radius: 9999px;
 }
 
 ::-webkit-scrollbar-thumb:hover {
-  background: #3f3f46;
+  background: #3a4452;
+}
+
+* {
+  scrollbar-width: thin;
+  scrollbar-color: #252c36 transparent;
+}
+
+@utility skeleton {
+  position: relative;
+  overflow: hidden;
+  background-color: #1b212b;
+}
+
+@utility skeleton-shimmer {
+  position: relative;
+  overflow: hidden;
+  background-color: #1b212b;
+
+  &::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    transform: translateX(-100%);
+    background-image: linear-gradient(
+      90deg,
+      transparent,
+      rgb(245 247 250 / 0.05),
+      transparent
+    );
+    animation: skeleton-sweep 1.6s infinite;
+  }
+}
+
+@keyframes skeleton-sweep {
+  100% {
+    transform: translateX(100%);
+  }
+}
+
+@keyframes fade-rise {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@utility enter {
+  animation: fade-rise 220ms ease-out both;
+}
+
+/* Subtle ambient field used on authentication screens. */
+@utility auth-grid {
+  background-image:
+    linear-gradient(to right, rgb(139 156 247 / 0.045) 1px, transparent 1px),
+    linear-gradient(to bottom, rgb(139 156 247 / 0.045) 1px, transparent 1px);
+  background-size: 48px 48px;
+  mask-image: radial-gradient(ellipse 70% 60% at 50% 45%, black, transparent 100%);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
 }

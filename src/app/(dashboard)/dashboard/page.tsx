@@ -9,6 +9,7 @@ import {
   CalendarClock,
   Activity,
   CheckCircle2,
+  Image as ImageIcon,
 } from "lucide-react";
 import { Suspense } from "react";
 import { connection } from "next/server";
@@ -16,21 +17,42 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { StatCard } from "@/components/dashboard/StatCard";
 import { StatusBadge } from "@/components/dashboard/StatusBadge";
 import { PerformanceChart } from "@/components/dashboard/PerformanceChart";
+import { PageHeader } from "@/components/layout/PageHeader";
+import { StatCardSkeleton } from "@/components/ui/skeleton";
 import { getDashboardOverview } from "@/lib/dashboard-data";
 import type { ScheduledPostPreview } from "@/types/dashboard";
 
+function DashboardSkeleton() {
+  return (
+    <div className="mx-auto w-full max-w-7xl space-y-6">
+      <PageHeader
+        title="Dashboard Overview"
+        description="A live snapshot of your content operation."
+      />
+      <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-5">
+        {Array.from({ length: 5 }).map((_, index) => (
+          <StatCardSkeleton key={index} />
+        ))}
+      </div>
+      <div className="grid gap-4 md:grid-cols-3">
+        {Array.from({ length: 3 }).map((_, index) => (
+          <div key={index} className="skeleton-shimmer h-20 rounded-xl" />
+        ))}
+      </div>
+      <div className="grid gap-6 lg:grid-cols-3">
+        <div className="skeleton-shimmer h-72 rounded-xl lg:col-span-2" />
+        <div className="space-y-6">
+          <div className="skeleton-shimmer h-32 rounded-xl" />
+          <div className="skeleton-shimmer h-44 rounded-xl" />
+        </div>
+      </div>
+    </div>
+  );
+}
+
 export default function DashboardPage() {
   return (
-    <Suspense
-      fallback={
-        <div
-          className="mx-auto max-w-7xl text-sm text-zinc-400"
-          role="status"
-        >
-          Loading dashboard...
-        </div>
-      }
-    >
+    <Suspense fallback={<DashboardSkeleton />}>
       <DashboardContent />
     </Suspense>
   );
@@ -47,97 +69,92 @@ async function DashboardContent() {
     dailyImage,
   } = await getDashboardOverview();
 
+  const automationTiming = `${stats.automationEnabled ? "Enabled" : "Disabled"} · Daily job`;
+
   return (
-    <div className="mx-auto max-w-7xl space-y-6">
-      {/* Top KPI Row */}
-      <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-5">
+    <div className="mx-auto w-full max-w-7xl space-y-6">
+      <PageHeader
+        title="Dashboard Overview"
+        description="A live snapshot of your AI content pipeline, publishing health, and upcoming activity."
+        actions={
+          <span className="inline-flex items-center gap-2 rounded-lg border border-line bg-surface px-2.5 py-1.5 text-[11px] text-ink-3">
+            <span className="size-1.5 rounded-full bg-success shadow-[0_0_0_3px_rgba(34,197,94,0.12)]" />
+            Live data
+          </span>
+        }
+      />
+
+      {/* KPI row */}
+      <div className="grid grid-cols-2 gap-3 sm:gap-4 lg:grid-cols-5">
         <StatCard
           title="Total Posts"
           value={stats.totalPosts}
           subtitle="All-time generated"
           icon={FileText}
+          tone="brand"
         />
         <StatCard
           title="Published (Month)"
           value={stats.publishedThisMonth}
           subtitle="Current billing month"
           icon={CalendarCheck}
+          tone="success"
         />
         <StatCard
           title="Today's Posts"
           value={stats.todaysPosts}
           subtitle="Asia/Colombo day"
           icon={CheckCircle2}
+          tone="brand"
         />
         <StatCard
           title="Scheduled"
           value={stats.scheduledPosts}
           subtitle="Queued for publishing"
           icon={Clock}
+          tone="warning"
         />
         <StatCard
           title="Failed Posts"
           value={stats.failedPosts}
           subtitle="Requires attention"
           icon={AlertTriangle}
+          tone="danger"
+          className="col-span-2 lg:col-span-1"
         />
       </div>
 
-      {/* System Health Status Bar */}
+      {/* Service health */}
       <div className="grid gap-4 md:grid-cols-3">
-        <Card className="border-zinc-800/80 bg-[#0d0d10]">
-          <CardContent className="flex items-center justify-between p-4">
-            <div className="flex items-center gap-3">
-              <div className="flex h-9 w-9 items-center justify-center rounded-lg border border-zinc-800 bg-zinc-900 text-zinc-300">
-                <Sparkles className="h-4 w-4" />
-              </div>
-              <div>
-                <p className="text-xs text-zinc-400">AI Generation</p>
-                 <p className="text-sm font-medium text-zinc-100">Gemini AI Engine</p>
-              </div>
-            </div>
-            <StatusBadge status={stats.aiStatus} />
-          </CardContent>
-        </Card>
-
-        <Card className="border-zinc-800/80 bg-[#0d0d10]">
-          <CardContent className="flex items-center justify-between p-4">
-            <div className="flex items-center gap-3">
-              <div className="flex h-9 w-9 items-center justify-center rounded-lg border border-zinc-800 bg-zinc-900 text-zinc-300">
-                <Share2 className="h-4 w-4" />
-              </div>
-              <div>
-                <p className="text-xs text-zinc-400">Facebook Page</p>
-                <p className="text-sm font-medium text-zinc-100">Meta Graph API</p>
-              </div>
-            </div>
-            <StatusBadge status={stats.facebookStatus} />
-          </CardContent>
-        </Card>
-
-        <Card className="border-zinc-800/80 bg-[#0d0d10]">
-          <CardContent className="flex items-center justify-between p-4">
-            <div className="flex items-center gap-3">
-              <div className="flex h-9 w-9 items-center justify-center rounded-lg border border-zinc-800 bg-zinc-900 text-zinc-300">
-                <Power className="h-4 w-4" />
-              </div>
-              <div>
-                <p className="text-xs text-zinc-400">Daily Automation</p>
-                <p className="text-sm font-medium text-zinc-100">08:00 AM LKT</p>
-              </div>
-            </div>
-            <StatusBadge
-              status={stats.automationEnabled ? "Enabled" : "Disabled"}
-            />
-          </CardContent>
-        </Card>
+        <HealthCard
+          icon={Sparkles}
+          label="AI Generation"
+          value="Gemini AI Engine"
+          status={stats.aiStatus}
+        />
+        <HealthCard
+          icon={Share2}
+          label="Facebook Page"
+          value="Meta Graph API"
+          status={stats.facebookStatus}
+        />
+        <HealthCard
+          icon={Power}
+          label="Daily Automation"
+          value={automationTiming}
+          status={stats.automationEnabled ? "Enabled" : "Disabled"}
+        />
       </div>
 
-      {/* Today's Daily Image Generation Status */}
-      <Card className="border-zinc-800/80 bg-[#0d0d10]">
-        <CardHeader className="flex flex-row items-center justify-between pb-3">
-          <CardTitle className="text-sm font-medium text-zinc-200">
-            Today&apos;s Daily Image ({dailyImage.dateKey} · Asia/Colombo)
+      {/* Daily image */}
+      <Card>
+        <CardHeader className="flex flex-row items-center justify-between gap-3 border-b border-line/70 pb-3">
+          <CardTitle className="flex items-center gap-2">
+            <ImageIcon className="size-4 text-ink-3" />
+            Today&apos;s Image
+            <span className="font-normal text-ink-3">
+              · {dailyImage.dateKey} · Asia/Colombo
+            </span>
           </CardTitle>
           <StatusBadge
             status={
@@ -151,39 +168,31 @@ async function DashboardContent() {
             }
           />
         </CardHeader>
-        <CardContent className="grid gap-4 sm:grid-cols-3">
-          <div className="sm:col-span-1">
-            {dailyImage.imageUrl ? (
-              <img
-                src={dailyImage.imageUrl}
-                alt="Today's generated tech visual"
-                className="aspect-[4/5] w-full max-w-[200px] rounded-lg border border-zinc-800 object-cover"
-              />
-            ) : (
-              <div className="flex aspect-[4/5] w-full max-w-[200px] items-center justify-center rounded-lg border border-dashed border-zinc-800 bg-zinc-950/50 text-xs text-zinc-500">
+        <CardContent className="grid gap-5 pt-1 sm:grid-cols-[180px_1fr]">
+          {dailyImage.imageUrl ? (
+            // eslint-disable-next-line @next/next/no-img-element
+            <img
+              src={dailyImage.imageUrl}
+              alt="Today's generated tech visual"
+              className="aspect-[4/5] w-full max-w-[180px] rounded-lg object-cover ring-1 ring-line"
+            />
+          ) : (
+            <div className="flex aspect-[4/5] w-full max-w-[180px] flex-col items-center justify-center gap-2 rounded-lg border border-dashed border-line bg-canvas/40 text-center">
+              <ImageIcon className="size-5 text-ink-3" />
+              <span className="px-3 text-[11px] text-ink-3">
                 No image generated today
-              </div>
-            )}
-          </div>
-          <div className="space-y-2.5 text-xs sm:col-span-2">
-            <div className="flex justify-between border-b border-zinc-800/60 pb-2">
-              <span className="text-zinc-400">Image Model</span>
-              <span className="font-mono text-zinc-200">
-                {dailyImage.modelName}
               </span>
             </div>
-            <div className="flex justify-between border-b border-zinc-800/60 pb-2">
-              <span className="text-zinc-400">Daily Limit</span>
-              <span className="text-zinc-200">1 image / day (enforced)</span>
-            </div>
-            <div className="flex justify-between border-b border-zinc-800/60 pb-2">
-              <span className="text-zinc-400">Generated At</span>
-              <span className="text-zinc-200">
-                {dailyImage.generatedAt || "Pending 07:00 AM LKT job"}
-              </span>
-            </div>
+          )}
+          <div className="min-w-0 space-y-2.5 text-xs">
+            <InfoRow label="Image model" value={dailyImage.modelName} mono />
+            <InfoRow label="Daily limit" value="1 image / day (enforced)" />
+            <InfoRow
+              label="Generated at"
+              value={dailyImage.generatedAt || "Pending 07:00 AM LKT job"}
+            />
             {dailyImage.errorMessage && (
-              <p className="rounded-md border border-red-500/20 bg-red-500/10 p-2 text-red-400">
+              <p className="rounded-lg border border-danger/20 bg-danger/10 p-2.5 leading-relaxed text-danger">
                 {dailyImage.errorMessage}
               </p>
             )}
@@ -191,89 +200,69 @@ async function DashboardContent() {
         </CardContent>
       </Card>
 
-      {/* Main Content Grid */}
+      {/* Performance + queue */}
       <div className="grid gap-6 lg:grid-cols-3">
-        {/* Publishing Performance Chart */}
-        <Card className="border-zinc-800/80 bg-[#0d0d10] lg:col-span-2">
-          <CardHeader className="pb-2">
-            <CardTitle className="text-sm font-medium text-zinc-200">
-              Publishing Performance (Last 7 Days)
-            </CardTitle>
+        <Card className="lg:col-span-2">
+          <CardHeader className="border-b border-line/70 pb-3">
+            <CardTitle>Publishing Performance (Last 7 Days)</CardTitle>
           </CardHeader>
-          <CardContent>
+          <CardContent className="pt-1">
             <PerformanceChart data={performanceData} />
           </CardContent>
         </Card>
 
-        {/* Next Scheduled Post & Automation Health */}
         <div className="space-y-6">
-          <Card className="border-zinc-800/80 bg-[#0d0d10]">
-            <CardHeader className="pb-3">
-              <CardTitle className="flex items-center gap-2 text-sm font-medium text-zinc-200">
-                <CalendarClock className="h-4 w-4 text-zinc-400" />
+          <Card>
+            <CardHeader className="border-b border-line/70 pb-3">
+              <CardTitle className="flex items-center gap-2">
+                <CalendarClock className="size-4 text-ink-3" />
                 Next Scheduled Post
               </CardTitle>
             </CardHeader>
-            <CardContent>
+            <CardContent className="pt-1">
               <ScheduledPostContent post={nextScheduledPost} />
             </CardContent>
           </Card>
 
-          <Card className="border-zinc-800/80 bg-[#0d0d10]">
-            <CardHeader className="pb-3">
-              <CardTitle className="text-sm font-medium text-zinc-200">
-                Automation Health
-              </CardTitle>
+          <Card>
+            <CardHeader className="border-b border-line/70 pb-3">
+              <CardTitle>Automation Health</CardTitle>
             </CardHeader>
-            <CardContent className="space-y-2.5 text-xs">
-              <div className="flex items-center justify-between text-zinc-400">
-                <span>Database</span>
-                <span className="text-zinc-300">Pending Phase 2</span>
-              </div>
-              <div className="flex items-center justify-between text-zinc-400">
-                <span>Cron Generation (01:30 UTC)</span>
-                <span className="text-zinc-500">Standby</span>
-              </div>
-              <div className="flex items-center justify-between text-zinc-400">
-                <span>Cron Publishing (02:30 UTC)</span>
-                <span className="text-zinc-500">Standby</span>
-              </div>
-              <div className="flex items-center justify-between text-zinc-400">
-                <span>Recovery Check (02:45 UTC)</span>
-                <span className="text-zinc-500">Standby</span>
-              </div>
+            <CardContent className="space-y-2 text-xs">
+              <InfoRow label="Database" value="Connected" />
+              <InfoRow label="Cron generation" value="01:30 UTC" />
+              <InfoRow label="Cron publishing" value="02:30 UTC" />
+              <InfoRow label="Recovery check" value="02:45 UTC" />
             </CardContent>
           </Card>
         </div>
       </div>
 
-      {/* Bottom Row: Recent Published & Recent Activity */}
+      {/* Recent activity */}
       <div className="grid gap-6 lg:grid-cols-2">
-        <Card className="border-zinc-800/80 bg-[#0d0d10]">
-          <CardHeader className="pb-3">
-            <CardTitle className="text-sm font-medium text-zinc-200">
-              Recent Published Posts
-            </CardTitle>
+        <Card>
+          <CardHeader className="border-b border-line/70 pb-3">
+            <CardTitle>Recent Published Posts</CardTitle>
           </CardHeader>
-          <CardContent>
+          <CardContent className="pt-1">
             {recentPublished.length === 0 ? (
-              <div className="rounded-lg border border-dashed border-zinc-800 bg-zinc-950/40 p-6 text-center">
-                <p className="text-xs text-zinc-400">
-                  No published Facebook posts yet.
-                </p>
-              </div>
+              <p className="rounded-lg border border-dashed border-line bg-canvas/40 px-4 py-8 text-center text-xs text-ink-3">
+                No published Facebook posts yet.
+              </p>
             ) : (
-              <div className="space-y-3">
+              <div className="space-y-2">
                 {recentPublished.map((post) => (
                   <div
                     key={post.id}
-                    className="flex items-center justify-between rounded-lg border border-zinc-800/80 bg-zinc-950/50 p-3"
+                    className="flex items-center justify-between gap-3 rounded-lg bg-surface-2/50 p-3 ring-1 ring-line/70"
                   >
-                    <div>
-                      <p className="text-sm font-medium text-zinc-200">
+                    <div className="min-w-0">
+                      <p className="truncate text-sm font-medium text-ink">
                         {post.title}
                       </p>
-                      <p className="text-xs text-zinc-500">{post.category}</p>
+                      <p className="mt-0.5 text-[11px] text-ink-3">
+                        {post.category}
+                      </p>
                     </div>
                     <StatusBadge status="Published" />
                   </div>
@@ -283,36 +272,34 @@ async function DashboardContent() {
           </CardContent>
         </Card>
 
-        <Card className="border-zinc-800/80 bg-[#0d0d10]">
-          <CardHeader className="pb-3">
-            <CardTitle className="flex items-center gap-2 text-sm font-medium text-zinc-200">
-              <Activity className="h-4 w-4 text-zinc-400" />
+        <Card>
+          <CardHeader className="border-b border-line/70 pb-3">
+            <CardTitle className="flex items-center gap-2">
+              <Activity className="size-4 text-ink-3" />
               Recent Activity
             </CardTitle>
           </CardHeader>
-          <CardContent>
+          <CardContent className="pt-1">
             {recentActivity.length === 0 ? (
-              <div className="rounded-lg border border-dashed border-zinc-800 bg-zinc-950/40 p-6 text-center">
-                <p className="text-xs text-zinc-400">
-                  No system activity logged yet.
-                </p>
-              </div>
+              <p className="rounded-lg border border-dashed border-line bg-canvas/40 px-4 py-8 text-center text-xs text-ink-3">
+                No system activity logged yet.
+              </p>
             ) : (
-              <div className="space-y-3">
+              <div className="space-y-2.5">
                 {recentActivity.map((log) => (
                   <div
                     key={log.id}
-                    className="flex items-start justify-between gap-4 border-b border-zinc-800/60 pb-2.5 last:border-0 last:pb-0"
+                    className="flex items-start justify-between gap-4 border-b border-line/60 pb-2.5 last:border-0 last:pb-0"
                   >
-                    <div>
-                      <p className="text-xs font-medium text-zinc-200">
+                    <div className="min-w-0">
+                      <p className="truncate text-xs font-medium text-ink">
                         {log.action}
                       </p>
-                      <p className="text-[11px] text-zinc-500">
+                      <p className="mt-0.5 line-clamp-1 text-[11px] text-ink-3">
                         {log.description}
                       </p>
                     </div>
-                    <span className="shrink-0 text-[11px] text-zinc-500">
+                    <span className="shrink-0 text-[11px] text-ink-3">
                       {log.createdAt}
                     </span>
                   </div>
@@ -326,22 +313,76 @@ async function DashboardContent() {
   );
 }
 
-function ScheduledPostContent({
-  post,
+function HealthCard({
+  icon: Icon,
+  label,
+  value,
+  status,
 }: {
-  post: ScheduledPostPreview | null;
+  icon: typeof Sparkles;
+  label: string;
+  value: string;
+  status: string;
 }) {
-  return post ? (
-    <div className="space-y-2">
-      <p className="text-sm font-medium text-zinc-100">{post.title}</p>
-      <p className="text-xs text-zinc-400">{post.scheduledAt}</p>
+  return (
+    <Card>
+      <CardContent className="flex items-center justify-between gap-3">
+        <div className="flex min-w-0 items-center gap-3">
+          <span className="flex size-9 shrink-0 items-center justify-center rounded-lg bg-surface-2 text-ink-2 ring-1 ring-line">
+            <Icon className="size-4" />
+          </span>
+          <div className="min-w-0">
+            <p className="text-[11px] text-ink-3">{label}</p>
+            <p className="truncate text-sm font-medium text-ink">{value}</p>
+          </div>
+        </div>
+        <StatusBadge status={status} />
+      </CardContent>
+    </Card>
+  );
+}
+
+function InfoRow({
+  label,
+  value,
+  mono = false,
+}: {
+  label: string;
+  value: string;
+  mono?: boolean;
+}) {
+  return (
+    <div className="flex items-center justify-between gap-3 border-b border-line/60 pb-2 last:border-0 last:pb-0">
+      <span className="shrink-0 text-ink-3">{label}</span>
+      <span
+        className={`min-w-0 truncate text-right text-ink-2 ${mono ? "font-mono text-[11px]" : ""}`}
+        title={value}
+      >
+        {value}
+      </span>
     </div>
-  ) : (
-    <div className="rounded-lg border border-dashed border-zinc-800 bg-zinc-950/40 p-4 text-center">
-      <p className="text-xs font-medium text-zinc-400">No post scheduled</p>
-      <p className="mt-1 text-[11px] text-zinc-500">
-        Connect MongoDB and enable automation or generate a post manually.
-      </p>
+  );
+}
+
+function ScheduledPostContent({ post }: { post: ScheduledPostPreview | null }) {
+  if (!post) {
+    return (
+      <div className="rounded-lg border border-dashed border-line bg-canvas/40 px-4 py-6 text-center">
+        <p className="text-xs font-medium text-ink-2">No post scheduled</p>
+        <p className="mt-1 text-[11px] leading-relaxed text-ink-3">
+          Generate a post or enable automation to queue publishing.
+        </p>
+      </div>
+    );
+  }
+
+  return (
+    <div className="space-y-2.5">
+      <p className="text-sm font-medium leading-snug text-ink">{post.title}</p>
+      <div className="flex flex-wrap items-center gap-2">
+        <StatusBadge status={post.status} />
+        <span className="text-[11px] text-ink-3">{post.scheduledAt}</span>
+      </div>
     </div>
   );
 }

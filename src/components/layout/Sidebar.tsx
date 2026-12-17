@@ -1,100 +1,261 @@
-"use client";
+"use client"
 
-import Link from "next/link";
-import { usePathname } from "next/navigation";
+import Link from "next/link"
+import { usePathname, useRouter } from "next/navigation"
+import { useState } from "react"
 import {
   LayoutDashboard,
   Sparkles,
   CalendarDays,
   Send,
   Tags,
+  SlidersHorizontal,
   Share2,
-  Sliders,
-  Clock,
-  BarChart3,
+  Workflow,
+  ChartNoAxesCombined,
   ScrollText,
-  Cpu,
-} from "lucide-react";
-import { cn } from "@/lib/utils";
+  PanelLeftClose,
+  PanelLeftOpen,
+  LogOut,
+  Loader2,
+} from "lucide-react"
+import type { LucideIcon } from "lucide-react"
+import { cn } from "@/lib/utils"
+import { BrandMark } from "./Logo"
+import { Hint } from "@/components/ui/hint"
+import { useToast } from "@/components/ui/toast"
 
-export const navItems = [
-  { label: "Dashboard", href: "/dashboard", icon: LayoutDashboard },
-  { label: "AI Content", href: "/content", icon: Sparkles },
-  { label: "Content Calendar", href: "/calendar", icon: CalendarDays },
-  { label: "Published Posts", href: "/published", icon: Send },
-  { label: "Topic Manager", href: "/topics", icon: Tags },
-  { label: "Facebook Integration", href: "/facebook", icon: Share2 },
-  { label: "AI Settings", href: "/ai-settings", icon: Sliders },
-  { label: "Automation", href: "/automation", icon: Clock },
-  { label: "Analytics", href: "/analytics", icon: BarChart3 },
-  { label: "Activity Logs", href: "/logs", icon: ScrollText },
-];
-
-interface SidebarProps {
-  onNavigate?: () => void;
+interface NavItem {
+  label: string
+  href: string
+  icon: LucideIcon
 }
 
-export function Sidebar({ onNavigate }: SidebarProps) {
-  const pathname = usePathname();
+export const navGroups: { label: string; items: NavItem[] }[] = [
+  {
+    label: "Overview",
+    items: [{ label: "Dashboard", href: "/dashboard", icon: LayoutDashboard }],
+  },
+  {
+    label: "Content",
+    items: [
+      { label: "AI Content", href: "/content", icon: Sparkles },
+      { label: "Content Calendar", href: "/calendar", icon: CalendarDays },
+      { label: "Published Posts", href: "/published", icon: Send },
+      { label: "Topic Manager", href: "/topics", icon: Tags },
+    ],
+  },
+  {
+    label: "Configuration",
+    items: [
+      { label: "AI Settings", href: "/ai-settings", icon: SlidersHorizontal },
+      { label: "Facebook Integration", href: "/facebook", icon: Share2 },
+      { label: "Automation", href: "/automation", icon: Workflow },
+    ],
+  },
+  {
+    label: "Insights",
+    items: [
+      { label: "Analytics", href: "/analytics", icon: ChartNoAxesCombined },
+      { label: "Activity Logs", href: "/logs", icon: ScrollText },
+    ],
+  },
+]
+
+interface SidebarProps {
+  onNavigate?: () => void
+  collapsed?: boolean
+  onToggleCollapse?: () => void
+  userEmail?: string
+}
+
+export function Sidebar({
+  onNavigate,
+  collapsed = false,
+  onToggleCollapse,
+  userEmail = "Administrator",
+}: SidebarProps) {
+  const pathname = usePathname()
+  const router = useRouter()
+  const { error } = useToast()
+  const [signingOut, setSigningOut] = useState(false)
+
+  const initials = userEmail
+    .split("@")[0]
+    .split(/[._-]/)
+    .map((part) => part.charAt(0).toUpperCase())
+    .slice(0, 2)
+    .join("") || "AD"
+
+  const handleLogout = async () => {
+    if (signingOut) return
+    setSigningOut(true)
+    try {
+      const response = await fetch("/api/auth/logout", { method: "POST" })
+      if (!response.ok) throw new Error(`Logout failed: ${response.status}`)
+      router.replace("/login")
+    } catch {
+      error("Sign out failed", "Please try again.")
+      setSigningOut(false)
+    }
+  }
 
   return (
-    <aside className="flex h-full w-64 flex-col border-r border-zinc-800/80 bg-[#09090c]">
+    <aside
+      className={cn(
+        "flex h-full flex-col bg-sidebar transition-[width] duration-200 ease-out",
+        collapsed ? "w-16" : "w-64"
+      )}
+    >
       {/* Brand */}
-      <div className="flex h-16 items-center gap-3 border-b border-zinc-800/80 px-5">
-        <div className="flex h-8 w-8 items-center justify-center rounded-lg border border-zinc-700/80 bg-gradient-to-b from-zinc-800 to-zinc-950 text-zinc-100 shadow-sm">
-          <Cpu className="h-4 w-4" />
-        </div>
-        <div className="flex flex-col">
-          <span className="text-sm font-semibold tracking-tight text-zinc-100">
-            Daily Tech AI
-          </span>
-          <span className="text-[11px] text-zinc-500">
-            Automation Platform
-          </span>
-        </div>
+      <div
+        className={cn(
+          "flex h-16 shrink-0 items-center border-b border-line",
+          collapsed ? "justify-center px-2" : "justify-between px-4"
+        )}
+      >
+        <Link
+          href="/dashboard"
+          onClick={onNavigate}
+          aria-label="Daily Tech AI dashboard"
+          className={cn(
+            "flex min-w-0 items-center rounded-lg",
+            collapsed ? "justify-center" : "gap-2.5"
+          )}
+        >
+          <BrandMark className="size-8" />
+          {!collapsed && (
+            <span className="flex min-w-0 flex-col leading-tight">
+              <span className="truncate text-[13px] font-semibold tracking-tight text-ink">
+                Daily Tech AI
+              </span>
+              <span className="truncate text-[10px] text-ink-3">
+                Automation Console
+              </span>
+            </span>
+          )}
+        </Link>
+        {onToggleCollapse && !collapsed && (
+          <button
+            type="button"
+            onClick={onToggleCollapse}
+            aria-label="Collapse sidebar"
+            className="rounded-lg p-1.5 text-ink-3 transition-colors hover:bg-surface-2 hover:text-ink"
+          >
+            <PanelLeftClose className="size-4" />
+          </button>
+        )}
       </div>
 
       {/* Navigation */}
-      <nav className="flex-1 space-y-1 overflow-y-auto px-3 py-4">
-        {navItems.map((item) => {
-          const isActive =
-            item.href === "/"
-              ? pathname === "/"
-              : pathname.startsWith(item.href);
-
-          return (
-            <Link
-              key={item.href}
-              href={item.href}
-              onClick={onNavigate}
-              className={cn(
-                "flex items-center gap-3 rounded-lg px-3 py-2 text-sm font-medium transition-colors",
-                isActive
-                  ? "bg-zinc-900 text-white shadow-xs ring-1 ring-zinc-800"
-                  : "text-zinc-400 hover:bg-zinc-900/50 hover:text-zinc-200"
+      <nav
+        className={cn(
+          "flex-1 overflow-y-auto py-4",
+          collapsed ? "px-2" : "px-3"
+        )}
+        aria-label="Primary navigation"
+      >
+        <div className="space-y-5">
+          {navGroups.map((group) => (
+            <div key={group.label}>
+              {!collapsed && (
+                <p className="mb-1.5 px-3 text-[10px] font-semibold uppercase tracking-[0.12em] text-ink-3/70">
+                  {group.label}
+                </p>
               )}
-            >
-              <item.icon
-                className={cn(
-                  "h-4 w-4 shrink-0",
-                  isActive ? "text-zinc-100" : "text-zinc-500"
-                )}
-              />
-              <span>{item.label}</span>
-            </Link>
-          );
-        })}
+              {collapsed && <div className="mx-2 mb-2 h-px bg-line/70" />}
+              <div className="space-y-0.5">
+                {group.items.map((item) => {
+                  const isActive =
+                    item.href === "/"
+                      ? pathname === "/"
+                      : pathname.startsWith(item.href)
+                  const link = (
+                    <Link
+                      key={item.href}
+                      href={item.href}
+                      onClick={onNavigate}
+                      aria-current={isActive ? "page" : undefined}
+                      className={cn(
+                        "group/nav relative flex items-center rounded-lg text-[13px] font-medium transition-colors",
+                        collapsed ? "h-9 justify-center" : "h-9 gap-3 px-3",
+                        isActive
+                          ? "bg-brand/10 text-ink"
+                          : "text-ink-3 hover:bg-surface-2/70 hover:text-ink-2"
+                      )}
+                    >
+                      {isActive && (
+                        <span className="absolute inset-y-1.5 left-0 w-0.5 rounded-full bg-brand" />
+                      )}
+                      <item.icon
+                        className={cn(
+                          "size-[17px] shrink-0",
+                          isActive ? "text-brand" : "text-ink-3 group-hover/nav:text-ink-2"
+                        )}
+                      />
+                      {!collapsed && <span className="truncate">{item.label}</span>}
+                    </Link>
+                  )
+                  return collapsed ? (
+                    <Hint key={item.href} label={item.label} side="bottom">
+                      {link}
+                    </Hint>
+                  ) : (
+                    link
+                  )
+                })}
+              </div>
+            </div>
+          ))}
+        </div>
       </nav>
 
-      {/* Footer info */}
-      <div className="border-t border-zinc-800/80 p-4">
-        <div className="rounded-lg border border-zinc-800/80 bg-zinc-950/60 p-3">
-          <p className="text-xs font-medium text-zinc-300">Schedule Window</p>
-          <p className="mt-0.5 text-[11px] text-zinc-500">
-            08:00 AM Asia/Colombo (Daily)
-          </p>
+      {/* Footer / profile */}
+      <div className="shrink-0 border-t border-line p-3">
+        {onToggleCollapse && collapsed && (
+          <button
+            type="button"
+            onClick={onToggleCollapse}
+            aria-label="Expand sidebar"
+            className="mb-2 flex h-9 w-full items-center justify-center rounded-lg text-ink-3 transition-colors hover:bg-surface-2 hover:text-ink"
+          >
+            <PanelLeftOpen className="size-4" />
+          </button>
+        )}
+        <div
+          className={cn(
+            "flex items-center rounded-xl bg-surface-2/50 ring-1 ring-line",
+            collapsed ? "justify-center p-1.5" : "gap-2.5 p-2"
+          )}
+        >
+          <span className="flex size-8 shrink-0 items-center justify-center rounded-lg bg-brand/12 text-[11px] font-semibold text-brand ring-1 ring-brand/20">
+            {initials}
+          </span>
+          {!collapsed && (
+            <div className="min-w-0 flex-1">
+              <p className="truncate text-xs font-medium text-ink">Administrator</p>
+              <p className="truncate text-[10px] text-ink-3" title={userEmail}>
+                {userEmail}
+              </p>
+            </div>
+          )}
+          <Hint label="Sign out" side="top">
+            <button
+              type="button"
+              onClick={handleLogout}
+              disabled={signingOut}
+              aria-label="Sign out"
+              className="flex size-8 shrink-0 items-center justify-center rounded-lg text-ink-3 transition-colors hover:bg-danger/10 hover:text-danger disabled:opacity-50"
+            >
+              {signingOut ? (
+                <Loader2 className="size-4 animate-spin" />
+              ) : (
+                <LogOut className="size-4" />
+              )}
+            </button>
+          </Hint>
         </div>
       </div>
     </aside>
-  );
+  )
 }

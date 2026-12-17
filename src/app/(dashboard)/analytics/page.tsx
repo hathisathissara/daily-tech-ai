@@ -1,119 +1,203 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { BarChart3, CheckCircle2, AlertTriangle, Percent } from "lucide-react";
+import {
+  BarChart3,
+  CheckCircle2,
+  AlertTriangle,
+  Percent,
+  RefreshCw,
+} from "lucide-react";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { StatCard } from "@/components/dashboard/StatCard";
+import { Button } from "@/components/ui/button";
+import { PageHeader } from "@/components/layout/PageHeader";
+import { EmptyState } from "@/components/ui/empty-state";
+import { ErrorState } from "@/components/ui/error-state";
+import { StatCardSkeleton, Skeleton } from "@/components/ui/skeleton";
+import { useToast } from "@/components/ui/toast";
 
 interface AnalyticsData {
-    publishedCount: number;
-    failedCount: number;
-    successRate: number;
-    categories: { category: string; count: number }[];
-    monthly: { month: string; count: number }[];
+  publishedCount: number;
+  failedCount: number;
+  successRate: number;
+  categories: { category: string; count: number }[];
+  monthly: { month: string; count: number }[];
 }
 
 export default function AnalyticsPage() {
-    const [data, setData] = useState<AnalyticsData | null>(null);
+  const { error: toastError } = useToast();
+  const [data, setData] = useState<AnalyticsData | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState<string | null>(null);
 
-    useEffect(() => {
-        fetch("/api/analytics")
-            .then((res) => res.json())
-            .then((d) => setData(d));
-    }, []);
+  const loadData = async () => {
+    setLoading(true);
+    setLoadError(null);
+    try {
+      const res = await fetch("/api/analytics");
+      if (!res.ok) throw new Error("Fetch failed");
+      setData(await res.json());
+    } catch {
+      setLoadError("Please check your connection and try again.");
+      toastError("Could not load analytics");
+    } finally {
+      setLoading(false);
+    }
+  };
 
-    const maxCat = Math.max(
-        1,
-        ...(data?.categories.map((c) => c.count) ?? [1])
-    );
+  useEffect(() => {
+    void Promise.resolve().then(loadData);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
-    return (
-        <div className="mx-auto max-w-6xl space-y-6">
-            <div>
-                <h2 className="text-lg font-semibold text-zinc-100">Analytics</h2>
-                <p className="text-xs text-zinc-400">
-                    Real publishing performance &amp; category distribution from MongoDB
-                </p>
-            </div>
+  const maxCat = Math.max(
+    1,
+    ...(data?.categories.map((item) => item.count) ?? [1])
+  );
 
-            <div className="grid gap-4 sm:grid-cols-3">
-                <StatCard
-                    title="Published Posts"
-                    value={data?.publishedCount ?? 0}
-                    subtitle="Total delivered to Facebook"
-                    icon={CheckCircle2}
-                />
-                <StatCard
-                    title="Publishing Success Rate"
-                    value={`${data?.successRate ?? 0}%`}
-                    subtitle="Published vs Failed attempts"
-                    icon={Percent}
-                />
-                <StatCard
-                    title="Failed Publications"
-                    value={data?.failedCount ?? 0}
-                    subtitle="Eligible for recovery"
-                    icon={AlertTriangle}
-                />
-            </div>
+  return (
+    <div className="mx-auto w-full max-w-6xl space-y-6">
+      <PageHeader
+        title="Analytics"
+        description="Real publishing performance and category distribution from your database."
+        actions={
+          <Button variant="outline" size="sm" onClick={loadData} disabled={loading}>
+            <RefreshCw className={loading ? "animate-spin" : undefined} />
+            Refresh
+          </Button>
+        }
+      />
 
-            <div className="grid gap-6 lg:grid-cols-2">
-                <Card className="border-zinc-800/80 bg-[#0d0d10]">
-                    <CardHeader>
-                        <CardTitle className="flex items-center gap-2 text-sm text-zinc-200">
-                            <BarChart3 className="h-4 w-4 text-zinc-400" />
-                            Category Distribution
-                        </CardTitle>
-                    </CardHeader>
-                    <CardContent className="space-y-3">
-                        {!data || data.categories.length === 0 ? (
-                            <p className="text-xs text-zinc-500">No category data yet.</p>
-                        ) : (
-                            data.categories.map((item) => (
-                                <div key={item.category} className="space-y-1">
-                                    <div className="flex justify-between text-xs">
-                                        <span className="text-zinc-300">{item.category}</span>
-                                        <span className="text-zinc-400">{item.count}</span>
-                                    </div>
-                                    <div className="h-2 w-full overflow-hidden rounded-full bg-zinc-900">
-                                        <div
-                                            className="h-full rounded-full bg-zinc-200"
-                                            style={{ width: `${(item.count / maxCat) * 100}%` }}
-                                        />
-                                    </div>
-                                </div>
-                            ))
-                        )}
-                    </CardContent>
-                </Card>
+      {!loading && loadError ? (
+        <ErrorState
+          message="Could not load analytics"
+          description={loadError}
+          onRetry={loadData}
+        />
+      ) : (
+        <>
+      <div className="grid gap-4 sm:grid-cols-3">
+        {loading ? (
+          <>
+            <StatCardSkeleton />
+            <StatCardSkeleton />
+            <StatCardSkeleton />
+          </>
+        ) : (
+          <>
+            <StatCard
+              title="Published Posts"
+              value={data?.publishedCount ?? 0}
+              subtitle="Total delivered to Facebook"
+              icon={CheckCircle2}
+              tone="success"
+            />
+            <StatCard
+              title="Success Rate"
+              value={`${data?.successRate ?? 0}%`}
+              subtitle="Published vs failed attempts"
+              icon={Percent}
+              tone="brand"
+            />
+            <StatCard
+              title="Failed Publications"
+              value={data?.failedCount ?? 0}
+              subtitle="Eligible for recovery"
+              icon={AlertTriangle}
+              tone="danger"
+            />
+          </>
+        )}
+      </div>
 
-                <Card className="border-zinc-800/80 bg-[#0d0d10]">
-                    <CardHeader>
-                        <CardTitle className="text-sm text-zinc-200">
-                            Posts Published Per Month (Asia/Colombo)
-                        </CardTitle>
-                    </CardHeader>
-                    <CardContent className="space-y-2.5">
-                        {!data || data.monthly.length === 0 ? (
-                            <p className="text-xs text-zinc-500">
-                                No monthly publishing records yet.
-                            </p>
-                        ) : (
-                            data.monthly.map((m) => (
-                                <div
-                                    key={m.month}
-                                    className="flex items-center justify-between rounded-lg border border-zinc-800/70 bg-zinc-950/50 px-3.5 py-2.5 text-xs"
-                                >
-                                    <span className="font-mono text-zinc-300">{m.month}</span>
-                                    <span className="font-semibold text-zinc-100">
-                                        {m.count} posts
-                                    </span>
-                                </div>
-                            ))
-                        )}
-                    </CardContent>
-                </Card>
-            </div>
-        </div>
-    );
+      <div className="grid gap-6 lg:grid-cols-2">
+        <Card>
+          <CardHeader className="border-b border-line/70 pb-3">
+            <CardTitle className="flex items-center gap-2">
+              <BarChart3 className="size-4 text-ink-3" />
+              Category distribution
+            </CardTitle>
+          </CardHeader>
+          <CardContent className="pt-4">
+            {loading ? (
+              <div className="space-y-4">
+                {Array.from({ length: 5 }).map((_, index) => (
+                  <Skeleton key={index} className="h-8 w-full" />
+                ))}
+              </div>
+            ) : !data || data.categories.length === 0 ? (
+              <EmptyState
+                compact
+                icon={BarChart3}
+                title="No category data yet"
+                description="Categories will appear as posts are generated."
+              />
+            ) : (
+              <div className="space-y-4">
+                {data.categories.map((item) => (
+                  <div key={item.category} className="space-y-1.5">
+                    <div className="flex items-center justify-between gap-3 text-xs">
+                      <span className="truncate text-ink-2" title={item.category}>
+                        {item.category}
+                      </span>
+                      <span className="shrink-0 tabular-nums text-ink-3">
+                        {item.count}
+                      </span>
+                    </div>
+                    <div className="h-1.5 w-full overflow-hidden rounded-full bg-surface-2">
+                      <div
+                        className="h-full rounded-full bg-brand transition-[width] duration-500"
+                        style={{ width: `${(item.count / maxCat) * 100}%` }}
+                      />
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
+          </CardContent>
+        </Card>
+
+        <Card>
+          <CardHeader className="border-b border-line/70 pb-3">
+            <CardTitle>Posts published per month</CardTitle>
+          </CardHeader>
+          <CardContent className="pt-4">
+            {loading ? (
+              <div className="space-y-2.5">
+                {Array.from({ length: 4 }).map((_, index) => (
+                  <Skeleton key={index} className="h-11 w-full" />
+                ))}
+              </div>
+            ) : !data || data.monthly.length === 0 ? (
+              <EmptyState
+                compact
+                icon={CheckCircle2}
+                title="No monthly records yet"
+                description="Published posts will be grouped here by month."
+              />
+            ) : (
+              <div className="space-y-2">
+                {data.monthly.map((month) => (
+                  <div
+                    key={month.month}
+                    className="flex items-center justify-between gap-3 rounded-lg bg-surface-2/50 px-3.5 py-2.5 ring-1 ring-line/70"
+                  >
+                    <span className="font-mono text-xs text-ink-2">
+                      {month.month}
+                    </span>
+                    <span className="text-xs font-semibold tabular-nums text-ink">
+                      {month.count} posts
+                    </span>
+                  </div>
+                ))}
+              </div>
+            )}
+          </CardContent>
+        </Card>
+      </div>
+        </>
+      )}
+    </div>
+  );
 }

@@ -1,25 +1,69 @@
 "use client";
 
 import { useState } from "react";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { Cpu, Lock } from "lucide-react";
+import {
+  Eye,
+  EyeOff,
+  Loader2,
+  Lock,
+  ArrowRight,
+  Sparkles,
+  CalendarCheck,
+  Share2,
+  ShieldCheck,
+} from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { BrandMark } from "@/components/layout/Logo";
+
+const highlights = [
+  {
+    icon: Sparkles,
+    title: "AI-generated content",
+    description: "Researched, written, and illustrated automatically.",
+  },
+  {
+    icon: CalendarCheck,
+    title: "Daily scheduling",
+    description: "One polished post, ready for its publishing window.",
+  },
+  {
+    icon: Share2,
+    title: "Facebook publishing",
+    description: "Publish manually or let the automation handle it.",
+  },
+];
 
 export default function LoginPage() {
   const router = useRouter();
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
+  const [showPassword, setShowPassword] = useState(false);
   const [loading, setLoading] = useState(false);
-  const [message, setMessage] = useState<string | null>(null);
+  const [message, setMessage] = useState<{ text: string; invalid: boolean } | null>(
+    null
+  );
+  const [fieldError, setFieldError] = useState<{
+    email?: string;
+    password?: string;
+  }>({});
 
-  const handleSubmit = async (e: React.FormEvent) => {
-    e.preventDefault();
-    setLoading(true);
+  const handleSubmit = async (event: React.FormEvent) => {
+    event.preventDefault();
     setMessage(null);
 
+    const errors: { email?: string; password?: string } = {};
+    if (!email.trim()) errors.email = "Email is required.";
+    else if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email))
+      errors.email = "Enter a valid email address.";
+    if (!password) errors.password = "Password is required.";
+    setFieldError(errors);
+    if (Object.keys(errors).length > 0) return;
+
+    setLoading(true);
     try {
       const res = await fetch("/api/auth/login", {
         method: "POST",
@@ -29,82 +73,206 @@ export default function LoginPage() {
       const data = await res.json();
 
       if (!res.ok) {
-        setMessage(data.error || "Authentication endpoint not active yet (Phase 2).");
+        setMessage({
+          text: data.error || "Unable to sign in. Please try again.",
+          invalid: true,
+        });
       } else {
         router.push("/dashboard");
+        router.refresh();
       }
     } catch {
-      setMessage("Authentication API will be connected in Phase 2.");
+      setMessage({
+        text: "Network error. Check your connection and try again.",
+        invalid: true,
+      });
     } finally {
       setLoading(false);
     }
   };
 
   return (
-    <div className="flex min-h-screen items-center justify-center bg-[#070709] px-4">
-      <Card className="w-full max-w-md border-zinc-800/80 bg-[#0d0d10]">
-        <CardHeader className="space-y-3 text-center">
-          <div className="mx-auto flex h-11 w-11 items-center justify-center rounded-xl border border-zinc-700/80 bg-zinc-900 text-zinc-100">
-            <Cpu className="h-5 w-5" />
-          </div>
-          <div>
-            <CardTitle className="text-xl font-semibold tracking-tight text-zinc-100">
+    <main className="relative flex min-h-screen items-center justify-center overflow-hidden bg-canvas px-4 py-10 sm:px-6 lg:px-12">
+      <div className="auth-grid pointer-events-none absolute inset-0" aria-hidden="true" />
+      <div
+        className="pointer-events-none absolute top-1/3 -left-40 size-96 rounded-full bg-brand/[0.07] blur-[120px]"
+        aria-hidden="true"
+      />
+
+      <div className="relative grid w-full max-w-5xl overflow-hidden rounded-2xl bg-surface ring-1 ring-line shadow-[0_32px_100px_-32px_rgba(0,0,0,0.9)] lg:grid-cols-2">
+        {/* Brand / marketing panel */}
+        <section className="relative hidden flex-col justify-between overflow-hidden bg-sidebar p-10 lg:flex">
+          <div
+            className="pointer-events-none absolute -right-24 -bottom-24 size-80 rounded-full bg-brand/[0.08] blur-[90px]"
+            aria-hidden="true"
+          />
+          <div className="relative">
+            <BrandMark className="size-10" />
+            <p className="mt-6 font-heading text-2xl font-semibold tracking-tight text-ink">
               Daily Tech AI
-            </CardTitle>
-            <p className="mt-1 text-xs text-zinc-400">
-              Sign in to the administrator control panel
+            </p>
+            <p className="mt-2 max-w-xs text-sm leading-relaxed text-ink-3">
+              Your automated technology content engine — from research to
+              published Facebook post.
             </p>
           </div>
-        </CardHeader>
-        <CardContent>
-          <form onSubmit={handleSubmit} className="space-y-4">
-            <div className="space-y-1.5">
-              <Label htmlFor="email" className="text-xs text-zinc-300">
-                Admin Email
-              </Label>
-              <Input
-                id="email"
-                type="email"
-                required
-                value={email}
-                onChange={(e) => setEmail(e.target.value)}
-                placeholder="admin@dailytechai.com"
-                className="border-zinc-800 bg-zinc-950 text-zinc-100 placeholder:text-zinc-600"
-              />
-            </div>
 
-            <div className="space-y-1.5">
-              <Label htmlFor="password" className="text-xs text-zinc-300">
-                Password
-              </Label>
-              <Input
-                id="password"
-                type="password"
-                required
-                value={password}
-                onChange={(e) => setPassword(e.target.value)}
-                placeholder="••••••••••••"
-                className="border-zinc-800 bg-zinc-950 text-zinc-100 placeholder:text-zinc-600"
-              />
-            </div>
+          <div className="relative space-y-5">
+            {highlights.map((item) => (
+              <div key={item.title} className="flex items-start gap-3">
+                <span className="flex size-9 shrink-0 items-center justify-center rounded-lg bg-brand/10 text-brand ring-1 ring-brand/15">
+                  <item.icon className="size-4" />
+                </span>
+                <div>
+                  <p className="text-sm font-medium text-ink">{item.title}</p>
+                  <p className="mt-0.5 text-xs text-ink-3">{item.description}</p>
+                </div>
+              </div>
+            ))}
+          </div>
 
-            {message && (
-              <p className="rounded-md border border-zinc-800 bg-zinc-900/80 px-3 py-2 text-xs text-zinc-300">
-                {message}
+          <div className="relative flex items-center gap-2 border-t border-line pt-5 text-[11px] text-ink-3">
+            <ShieldCheck className="size-3.5 text-success" />
+            Secure administrator access
+          </div>
+        </section>
+
+        {/* Sign-in form */}
+        <section className="bg-surface p-6 sm:p-10">
+          <div className="mx-auto w-full max-w-sm">
+            <div className="lg:hidden">
+              <BrandMark className="size-9" />
+            </div>
+            <div className="mt-5 lg:mt-0">
+              <h1 className="font-heading text-2xl font-semibold tracking-tight text-ink">
+                Welcome back
+              </h1>
+              <p className="mt-1.5 text-sm leading-relaxed text-ink-3">
+                Sign in to manage your AI-powered content automation.
               </p>
-            )}
+            </div>
 
-            <Button
-              type="submit"
-              disabled={loading}
-              className="w-full bg-zinc-100 text-zinc-950 hover:bg-white"
-            >
-              <Lock className="mr-2 h-3.5 w-3.5" />
-              {loading ? "Signing in..." : "Sign In"}
-            </Button>
-          </form>
-        </CardContent>
-      </Card>
-    </div>
+            <form onSubmit={handleSubmit} className="mt-8 space-y-5" noValidate>
+              <div className="space-y-2">
+                <Label htmlFor="email">Email address</Label>
+                <Input
+                  id="email"
+                  type="email"
+                  autoComplete="username"
+                  value={email}
+                  onChange={(event) => {
+                    setEmail(event.target.value);
+                    setFieldError((prev) => ({ ...prev, email: undefined }));
+                  }}
+                  placeholder="admin@yourdomain.com"
+                  aria-invalid={Boolean(fieldError.email)}
+                  aria-describedby={fieldError.email ? "email-error" : undefined}
+                  disabled={loading}
+                />
+                {fieldError.email && (
+                  <p id="email-error" className="text-[11px] text-danger">
+                    {fieldError.email}
+                  </p>
+                )}
+              </div>
+
+              <div className="space-y-2">
+                <Label htmlFor="password">Password</Label>
+                <div className="relative">
+                  <Input
+                    id="password"
+                    type={showPassword ? "text" : "password"}
+                    autoComplete="current-password"
+                    value={password}
+                    onChange={(event) => {
+                      setPassword(event.target.value);
+                      setFieldError((prev) => ({ ...prev, password: undefined }));
+                    }}
+                    placeholder="Enter your password"
+                    className="pr-10"
+                    aria-invalid={Boolean(fieldError.password)}
+                    aria-describedby={
+                      fieldError.password ? "password-error" : undefined
+                    }
+                    disabled={loading}
+                  />
+                  <button
+                    type="button"
+                    onClick={() => setShowPassword((value) => !value)}
+                    aria-label={showPassword ? "Hide password" : "Show password"}
+                    className="absolute top-1/2 right-1 -translate-y-1/2 rounded-lg p-2 text-ink-3 transition-colors hover:bg-surface-2 hover:text-ink"
+                  >
+                    {showPassword ? (
+                      <EyeOff className="size-4" />
+                    ) : (
+                      <Eye className="size-4" />
+                    )}
+                  </button>
+                </div>
+                {fieldError.password && (
+                  <p id="password-error" className="text-[11px] text-danger">
+                    {fieldError.password}
+                  </p>
+                )}
+              </div>
+
+              {message && (
+                <p
+                  role="alert"
+                  className="rounded-[10px] border border-danger/20 bg-danger/10 px-3 py-2.5 text-xs leading-relaxed text-danger"
+                >
+                  {message.text}
+                </p>
+              )}
+
+              <Button type="submit" size="lg" className="w-full" disabled={loading}>
+                {loading ? (
+                  <Loader2 className="animate-spin" />
+                ) : (
+                  <Lock className="size-4" />
+                )}
+                {loading ? "Signing in..." : "Sign in"}
+                {!loading && <ArrowRight className="ml-auto size-4" />}
+              </Button>
+            </form>
+
+            <div className="mt-8 space-y-3 text-center">
+              <p className="text-[11px] leading-relaxed text-ink-3">
+                Access is limited to the workspace administrator.
+              </p>
+              <nav
+                aria-label="Legal"
+                className="flex flex-wrap items-center justify-center gap-x-3 gap-y-1.5 text-[11px] text-ink-3"
+              >
+                <Link
+                  href="/privacy-policy"
+                  className="rounded-sm transition-colors hover:text-brand hover:underline"
+                >
+                  Privacy Policy
+                </Link>
+                <span aria-hidden="true" className="text-ink-3/50">
+                  ·
+                </span>
+                <Link
+                  href="/terms"
+                  className="rounded-sm transition-colors hover:text-brand hover:underline"
+                >
+                  Terms of Service
+                </Link>
+                <span aria-hidden="true" className="text-ink-3/50">
+                  ·
+                </span>
+                <Link
+                  href="/data-deletion"
+                  className="rounded-sm transition-colors hover:text-brand hover:underline"
+                >
+                  User Data Deletion
+                </Link>
+              </nav>
+            </div>
+          </div>
+        </section>
+      </div>
+    </main>
   );
 }

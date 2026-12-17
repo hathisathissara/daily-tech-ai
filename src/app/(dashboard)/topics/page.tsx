@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { Plus, Trash2, Ban, RotateCcw } from "lucide-react";
+import { Plus, Trash2, Ban, RotateCcw, Tags } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
@@ -20,7 +20,13 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table";
-import { Badge } from "@/components/ui/badge";
+import { StatusBadge } from "@/components/dashboard/StatusBadge";
+import { PageHeader } from "@/components/layout/PageHeader";
+import { EmptyState } from "@/components/ui/empty-state";
+import { ErrorState } from "@/components/ui/error-state";
+import { TableSkeleton } from "@/components/ui/skeleton";
+import { ConfirmDialog } from "@/components/ui/confirm-dialog";
+import { useToast } from "@/components/ui/toast";
 
 const CATEGORIES = [
   "AI & Artificial Intelligence",
@@ -44,40 +50,60 @@ interface TopicItem {
 }
 
 export default function TopicsPage() {
+  const { success, error: toastError } = useToast();
   const [topics, setTopics] = useState<TopicItem[]>([]);
   const [title, setTitle] = useState("");
   const [category, setCategory] = useState(CATEGORIES[0]);
   const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const [adding, setAdding] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [deleteTarget, setDeleteTarget] = useState<TopicItem | null>(null);
+  const [deleting, setDeleting] = useState(false);
 
   const loadTopics = async () => {
     setLoading(true);
-    const res = await fetch("/api/topics");
-    if (res.ok) {
+    setLoadError(null);
+    try {
+      const res = await fetch("/api/topics");
+      if (!res.ok) throw new Error("Fetch failed");
       const data = await res.json();
       setTopics(data.topics ?? []);
+    } catch {
+      setLoadError("Please check your connection and try again.");
+      toastError("Could not load topics");
+    } finally {
+      setLoading(false);
     }
-    setLoading(false);
   };
 
   useEffect(() => {
-    loadTopics();
+    void Promise.resolve().then(loadTopics);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  const handleAdd = async (e: React.FormEvent) => {
-    e.preventDefault();
+  const handleAdd = async (event: React.FormEvent) => {
+    event.preventDefault();
     setError(null);
-    const res = await fetch("/api/topics", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ title, category }),
-    });
-    const data = await res.json();
-    if (!res.ok) {
-      setError(data.error || "Failed to add topic.");
-    } else {
+    setAdding(true);
+    try {
+      const res = await fetch("/api/topics", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ title, category }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        setError(data.error || "Failed to add topic.");
+        return;
+      }
       setTitle("");
-      loadTopics();
+      success("Topic added", "It is now available for generation.");
+      await loadTopics();
+    } catch {
+      setError("Network error while adding topic.");
+    } finally {
+      setAdding(false);
     }
   };
 
@@ -85,150 +111,208 @@ export default function TopicsPage() {
     id: string,
     status: "available" | "excluded"
   ) => {
-    await fetch(`/api/topics/${id}`, {
-      method: "PATCH",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ status }),
-    });
-    loadTopics();
+    try {
+      const res = await fetch(`/api/topics/${id}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ status }),
+      });
+      if (!res.ok) throw new Error("Update failed");
+      success(status === "excluded" ? "Topic excluded" : "Topic restored");
+      await loadTopics();
+    } catch {
+      toastError("Could not update topic");
+    }
   };
 
-  const handleDelete = async (id: string) => {
-    await fetch(`/api/topics/${id}`, { method: "DELETE" });
-    loadTopics();
+  const handleDelete = async () => {
+    if (!deleteTarget) return;
+    setDeleting(true);
+    try {
+      const res = await fetch(`/api/topics/${deleteTarget._id}`, {
+        method: "DELETE",
+      });
+      if (!res.ok) throw new Error("Delete failed");
+      success("Topic deleted");
+      setDeleteTarget(null);
+      await loadTopics();
+    } catch {
+      toastError("Could not delete topic");
+    } finally {
+      setDeleting(false);
+    }
   };
 
   return (
-    <div className="mx-auto max-w-6xl space-y-6">
-      <Card className="border-zinc-800/80 bg-[#0d0d10]">
-        <CardHeader>
-          <CardTitle className="text-sm font-medium text-zinc-200">
-            Add New Topic
+    <div className="mx-auto w-full max-w-6xl space-y-6">
+      <PageHeader
+        title="Topic Manager"
+        description="Manage the topic queue used by AI generation to avoid duplicates."
+      />
+
+      <Card>
+        <CardHeader className="border-b border-line/70 pb-3">
+          <CardTitle className="flex items-center gap-2">
+            <Plus className="size-4 text-ink-3" />
+            Add a topic
           </CardTitle>
         </CardHeader>
-        <CardContent>
+        <CardContent className="pt-4">
           <form
             onSubmit={handleAdd}
             className="flex flex-col gap-3 sm:flex-row"
           >
             <Input
               value={title}
-              onChange={(e) => setTitle(e.target.value)}
-              placeholder="e.g., How WebAssembly is transforming edge computing"
+              onChange={(event) => setTitle(event.target.value)}
+              placeholder="e.g. How WebAssembly is transforming edge computing"
               required
-              className="flex-1 border-zinc-800 bg-zinc-950 text-zinc-100"
+              minLength={3}
+              className="flex-1"
+              aria-label="Topic title"
             />
-            <Select value={category} onValueChange={setCategory}>
-              <SelectTrigger className="w-full border-zinc-800 bg-zinc-950 text-zinc-200 sm:w-64">
+            <Select
+              value={category}
+              onValueChange={(value) => setCategory(value ?? CATEGORIES[0])}
+            >
+              <SelectTrigger className="w-full sm:w-64" aria-label="Category">
                 <SelectValue />
               </SelectTrigger>
-              <SelectContent className="border-zinc-800 bg-[#0d0d10] text-zinc-200">
-                {CATEGORIES.map((c) => (
-                  <SelectItem key={c} value={c}>
-                    {c}
+              <SelectContent>
+                {CATEGORIES.map((item) => (
+                  <SelectItem key={item} value={item}>
+                    {item}
                   </SelectItem>
                 ))}
               </SelectContent>
             </Select>
-            <Button
-              type="submit"
-              className="bg-zinc-100 text-zinc-950 hover:bg-white"
-            >
-              <Plus className="mr-1.5 h-4 w-4" />
-              Add Topic
+            <Button type="submit" disabled={adding}>
+              {adding ? (
+                <span className="size-3.5 animate-spin rounded-full border-2 border-canvas/30 border-t-canvas" />
+              ) : (
+                <Plus className="size-4" />
+              )}
+              Add topic
             </Button>
           </form>
-          {error && <p className="mt-2 text-xs text-red-400">{error}</p>}
+          {error && <p className="mt-2 text-[11px] text-danger">{error}</p>}
         </CardContent>
       </Card>
 
-      <Card className="border-zinc-800/80 bg-[#0d0d10]">
-        <CardHeader>
-          <CardTitle className="text-sm font-medium text-zinc-200">
-            Topic Queue & History ({topics.length})
-          </CardTitle>
+      <Card>
+        <CardHeader className="flex flex-row items-center justify-between gap-3 border-b border-line/70 pb-3">
+          <CardTitle>Topic queue &amp; history</CardTitle>
+          <span className="rounded-md bg-surface-2 px-2 py-0.5 text-[11px] tabular-nums text-ink-3 ring-1 ring-line">
+            {topics.length} topics
+          </span>
         </CardHeader>
-        <CardContent>
+        <CardContent className="pt-1">
           {loading ? (
-            <p className="text-xs text-zinc-400">Loading topics...</p>
+            <TableSkeleton rows={5} />
+          ) : loadError ? (
+            <ErrorState
+              className="py-8"
+              message="Could not load topics"
+              description={loadError}
+              onRetry={loadTopics}
+            />
           ) : topics.length === 0 ? (
-            <p className="text-xs text-zinc-500">
-              No topics saved yet. Topics generated by Gemini AI will also appear here automatically to prevent duplicates.
-            </p>
+            <EmptyState
+              compact
+              icon={Tags}
+              title="No topics saved yet"
+              description="Topics generated by AI will appear here automatically to prevent duplicates."
+            />
           ) : (
-            <Table>
-              <TableHeader>
-                <TableRow className="border-zinc-800 hover:bg-transparent">
-                  <TableHead className="text-xs text-zinc-400">Topic</TableHead>
-                  <TableHead className="text-xs text-zinc-400">Category</TableHead>
-                  <TableHead className="text-xs text-zinc-400">Status</TableHead>
-                  <TableHead className="text-right text-xs text-zinc-400">
-                    Actions
-                  </TableHead>
-                </TableRow>
-              </TableHeader>
-              <TableBody>
-                {topics.map((topic) => (
-                  <TableRow key={topic._id} className="border-zinc-800/60">
-                    <TableCell className="text-sm text-zinc-200">
-                      {topic.title}
-                    </TableCell>
-                    <TableCell className="text-xs text-zinc-400">
-                      {topic.category}
-                    </TableCell>
-                    <TableCell>
-                      <Badge
-                        variant="outline"
-                        className="border-zinc-700 text-xs capitalize text-zinc-300"
-                      >
-                        {topic.status}
-                      </Badge>
-                    </TableCell>
-                    <TableCell className="text-right">
-                      <div className="flex justify-end gap-1.5">
-                        {topic.status !== "excluded" ? (
-                          <Button
-                            variant="ghost"
-                            size="icon"
-                            title="Exclude topic"
-                            onClick={() =>
-                              handleStatusChange(topic._id, "excluded")
-                            }
-                            className="h-8 w-8 text-zinc-400 hover:text-amber-400"
-                          >
-                            <Ban className="h-3.5 w-3.5" />
-                          </Button>
-                        ) : (
-                          <Button
-                            variant="ghost"
-                            size="icon"
-                            title="Restore topic"
-                            onClick={() =>
-                              handleStatusChange(topic._id, "available")
-                            }
-                            className="h-8 w-8 text-zinc-400 hover:text-emerald-400"
-                          >
-                            <RotateCcw className="h-3.5 w-3.5" />
-                          </Button>
-                        )}
-                        <Button
-                          variant="ghost"
-                          size="icon"
-                          title="Delete topic"
-                          onClick={() => handleDelete(topic._id)}
-                          className="h-8 w-8 text-zinc-400 hover:text-red-400"
-                        >
-                          <Trash2 className="h-3.5 w-3.5" />
-                        </Button>
-                      </div>
-                    </TableCell>
+            <div className="-mx-4 overflow-x-auto">
+              <Table className="min-w-[640px]">
+                <TableHeader>
+                  <TableRow className="hover:bg-transparent">
+                    <TableHead>Topic</TableHead>
+                    <TableHead>Category</TableHead>
+                    <TableHead>Status</TableHead>
+                    <TableHead className="text-right">Actions</TableHead>
                   </TableRow>
-                ))}
-              </TableBody>
-            </Table>
+                </TableHeader>
+                <TableBody>
+                  {topics.map((topic) => (
+                    <TableRow key={topic._id}>
+                      <TableCell className="max-w-sm">
+                        <span className="block truncate text-ink" title={topic.title}>
+                          {topic.title}
+                        </span>
+                      </TableCell>
+                      <TableCell className="text-ink-3">
+                        {topic.category}
+                      </TableCell>
+                      <TableCell>
+                        <StatusBadge status={topic.status} />
+                      </TableCell>
+                      <TableCell className="text-right">
+                        <div className="flex justify-end gap-0.5">
+                          {topic.status !== "excluded" ? (
+                            <Button
+                              variant="ghost"
+                              size="icon-sm"
+                              title="Exclude topic"
+                              aria-label="Exclude topic"
+                              onClick={() =>
+                                handleStatusChange(topic._id, "excluded")
+                              }
+                              className="text-ink-3 hover:bg-warning/10 hover:text-warning"
+                            >
+                              <Ban />
+                            </Button>
+                          ) : (
+                            <Button
+                              variant="ghost"
+                              size="icon-sm"
+                              title="Restore topic"
+                              aria-label="Restore topic"
+                              onClick={() =>
+                                handleStatusChange(topic._id, "available")
+                              }
+                              className="text-ink-3 hover:bg-success/10 hover:text-success"
+                            >
+                              <RotateCcw />
+                            </Button>
+                          )}
+                          <Button
+                            variant="ghost"
+                            size="icon-sm"
+                            title="Delete topic"
+                            aria-label="Delete topic"
+                            onClick={() => setDeleteTarget(topic)}
+                            className="text-ink-3 hover:bg-danger/10 hover:text-danger"
+                          >
+                            <Trash2 />
+                          </Button>
+                        </div>
+                      </TableCell>
+                    </TableRow>
+                  ))}
+                </TableBody>
+              </Table>
+            </div>
           )}
         </CardContent>
       </Card>
+
+      <ConfirmDialog
+        open={Boolean(deleteTarget)}
+        onOpenChange={(open) => !open && setDeleteTarget(null)}
+        title="Delete topic?"
+        description={
+          <>
+            <span className="block text-ink-2">{deleteTarget?.title}</span>
+            This removes the topic from the queue permanently.
+          </>
+        }
+        confirmLabel="Delete topic"
+        destructive
+        loading={deleting}
+        onConfirm={handleDelete}
+      />
     </div>
   );
 }

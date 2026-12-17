@@ -1,15 +1,15 @@
 "use client";
 
 import { useState } from "react";
-import { useRouter } from "next/navigation";
-import { Menu, LogOut, ShieldCheck } from "lucide-react";
-import { Button } from "@/components/ui/button";
+import { usePathname, useRouter } from "next/navigation";
 import {
-  Sheet,
-  SheetContent,
-  SheetTitle,
-  SheetTrigger,
-} from "@/components/ui/sheet";
+  Menu,
+  LogOut,
+  ShieldCheck,
+  ChevronDown,
+  Loader2,
+} from "lucide-react";
+import { Button } from "@/components/ui/button";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -19,125 +19,121 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
-import { Sidebar } from "./Sidebar";
+import { useToast } from "@/components/ui/toast";
+import { navGroups } from "./Sidebar";
 
 interface HeaderProps {
   title?: string;
+  onMenuClick: () => void;
+  userEmail?: string | null;
 }
 
-export function Header({ title = "Overview" }: HeaderProps) {
-  const [open, setOpen] = useState(false);
-  const [isSigningOut, setIsSigningOut] = useState(false);
-  const [logoutError, setLogoutError] = useState<string | null>(null);
+export function Header({ title, onMenuClick, userEmail }: HeaderProps) {
+  const pathname = usePathname();
   const router = useRouter();
+  const { error } = useToast();
+  const [signingOut, setSigningOut] = useState(false);
+
+  const sectionLabel =
+    navGroups.flatMap((group) => group.items).find((item) =>
+      item.href === "/" ? pathname === "/" : pathname.startsWith(item.href)
+    )?.label ?? title ?? "Overview";
+
+  const initials =
+    userEmail
+      ?.split("@")[0]
+      .split(/[._-]/)
+      .map((part) => part.charAt(0).toUpperCase())
+      .slice(0, 2)
+      .join("") || "AD";
 
   const handleLogout = async () => {
-    if (isSigningOut) return;
-
-    setIsSigningOut(true);
-    setLogoutError(null);
+    if (signingOut) return;
+    setSigningOut(true);
     try {
       const response = await fetch("/api/auth/logout", { method: "POST" });
       if (!response.ok) {
-        throw new Error(`Logout request failed with status ${response.status}.`);
+        throw new Error(`Logout failed with status ${response.status}`);
       }
       router.replace("/login");
-    } catch (error) {
-      console.error("Logout failed:", error);
-      setLogoutError("Sign out failed. Please try again.");
-      setIsSigningOut(false);
+    } catch {
+      error("Sign out failed", "Please try again.");
+      setSigningOut(false);
     }
   };
 
   return (
-    <header className="sticky top-0 z-30 flex h-16 items-center justify-between border-b border-zinc-800/80 bg-[#070709]/85 px-4 backdrop-blur-md lg:px-8">
-      <div className="flex items-center gap-3">
-        <Sheet open={open} onOpenChange={setOpen}>
-          <SheetTrigger
-            render={
-              <Button
-                variant="ghost"
-                size="icon"
-                className="text-zinc-400 hover:bg-zinc-900 hover:text-zinc-100 lg:hidden"
-                aria-label="Open navigation menu"
-              >
-                <Menu className="h-5 w-5" />
-              </Button>
-            }
-          />
-          <SheetContent
-            side="left"
-            className="w-64 border-zinc-800 bg-[#09090c] p-0"
-          >
-            <SheetTitle className="sr-only">Navigation Menu</SheetTitle>
-            <Sidebar onNavigate={() => setOpen(false)} />
-          </SheetContent>
-        </Sheet>
-
-        <h1 className="text-base font-semibold tracking-tight text-zinc-100 sm:text-lg">
-          {title}
-        </h1>
+    <header className="sticky top-0 z-30 flex h-16 shrink-0 items-center justify-between gap-3 border-b border-line bg-canvas/85 px-4 backdrop-blur-xl sm:px-6 lg:px-8">
+      <div className="flex min-w-0 items-center gap-2.5">
+        <Button
+          variant="ghost"
+          size="icon-sm"
+          onClick={onMenuClick}
+          aria-label="Open navigation menu"
+          className="text-ink-2 lg:hidden"
+        >
+          <Menu className="size-5" />
+        </Button>
+        <div className="min-w-0">
+          <p className="truncate text-[10px] font-medium uppercase tracking-[0.12em] text-ink-3">
+            Console / {sectionLabel}
+          </p>
+          <h1 className="truncate text-sm font-semibold tracking-tight text-ink sm:text-base">
+            {sectionLabel}
+          </h1>
+        </div>
       </div>
 
-      <div className="flex items-center gap-3">
-        <div className="hidden items-center gap-2 rounded-full border border-zinc-800 bg-zinc-900/60 px-3 py-1 text-xs text-zinc-400 sm:flex">
-          <ShieldCheck className="h-3.5 w-3.5 text-zinc-300" />
-          <span>Admin Session</span>
+      <div className="flex shrink-0 items-center gap-2">
+        <div className="hidden items-center gap-1.5 rounded-full border border-line bg-surface px-2.5 py-1 text-[11px] text-ink-2 md:flex">
+          <ShieldCheck className="size-3.5 text-success" />
+          Admin session
         </div>
 
         <DropdownMenu>
           <DropdownMenuTrigger
             render={
               <Button
-                variant="outline"
+                variant="ghost"
                 size="sm"
-                className="h-8 border-zinc-800 bg-zinc-900/80 text-xs text-zinc-200 hover:bg-zinc-800 hover:text-white"
-              >
-                Admin
-              </Button>
+                className="h-9 gap-2 px-1.5 text-ink-2 sm:px-2"
+                aria-label="Account menu"
+              />
             }
-          />
-          <DropdownMenuContent
-            align="end"
-            className="w-48 border-zinc-800 bg-[#0d0d10] text-zinc-200"
           >
+            <span className="flex size-7 items-center justify-center rounded-lg bg-brand/12 text-[10px] font-semibold text-brand ring-1 ring-brand/20">
+              {initials}
+            </span>
+            <span className="hidden max-w-40 truncate text-xs font-medium sm:inline">
+              {userEmail ?? "Administrator"}
+            </span>
+            <ChevronDown className="hidden size-3.5 text-ink-3 sm:inline" />
+          </DropdownMenuTrigger>
+          <DropdownMenuContent align="end" className="w-56">
             <DropdownMenuGroup>
-              <DropdownMenuLabel className="text-xs text-zinc-400">
-                Administrator
+              <DropdownMenuLabel className="flex flex-col gap-1">
+                <span className="text-xs font-medium text-ink">Administrator</span>
+                <span className="truncate text-[11px] font-normal text-ink-3">
+                  {userEmail ?? "Loading account..."}
+                </span>
               </DropdownMenuLabel>
             </DropdownMenuGroup>
-            <DropdownMenuSeparator className="bg-zinc-800" />
+            <DropdownMenuSeparator />
             <DropdownMenuItem
               onClick={handleLogout}
-              disabled={isSigningOut}
-              className="cursor-pointer text-xs text-red-400 focus:bg-zinc-900 focus:text-red-300"
+              disabled={signingOut}
+              variant="destructive"
             >
-              <LogOut className="mr-2 h-3.5 w-3.5" />
-              {isSigningOut ? "Signing out..." : "Sign out"}
+              {signingOut ? (
+                <Loader2 className="animate-spin" />
+              ) : (
+                <LogOut />
+              )}
+              {signingOut ? "Signing out..." : "Sign out"}
             </DropdownMenuItem>
           </DropdownMenuContent>
         </DropdownMenu>
-
-        <Button
-          variant="outline"
-          size="sm"
-          onClick={handleLogout}
-          disabled={isSigningOut}
-          aria-busy={isSigningOut}
-          className="h-8 border-zinc-800 bg-zinc-900/80 text-xs text-zinc-200 hover:bg-zinc-800 hover:text-white"
-        >
-          <LogOut className="mr-2 h-3.5 w-3.5" />
-          {isSigningOut ? "Signing out..." : "Logout"}
-        </Button>
       </div>
-      {logoutError && (
-        <div
-          role="alert"
-          className="absolute right-4 top-full mt-2 rounded-md border border-red-500/30 bg-[#0d0d10] px-3 py-2 text-xs text-red-400 shadow-lg"
-        >
-          {logoutError}
-        </div>
-      )}
     </header>
   );
 }

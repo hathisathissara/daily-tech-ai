@@ -1,50 +1,76 @@
-import { cn } from "@/lib/utils";
+import { cn } from "@/lib/utils"
 
-type Variant =
-  | "Operational"
-  | "Not Configured"
-  | "Disconnected"
-  | "Error"
-  | "Disabled"
-  | "Published"
-  | "Scheduled"
-  | "Generated"
-  | "Publishing"
-  | "Draft"
-  | "Failed"
-  | "Enabled";
-
-const variantStyles: Record<Variant, string> = {
-  Operational: "border-emerald-500/20 bg-emerald-500/10 text-emerald-400",
-  Published: "border-emerald-500/20 bg-emerald-500/10 text-emerald-400",
-  Enabled: "border-emerald-500/20 bg-emerald-500/10 text-emerald-400",
-  Scheduled: "border-sky-500/20 bg-sky-500/10 text-sky-400",
-  Publishing: "border-amber-500/20 bg-amber-500/10 text-amber-400",
-  Generated: "border-zinc-700 bg-zinc-800/80 text-zinc-200",
-  Draft: "border-zinc-800 bg-zinc-900 text-zinc-400",
-  "Not Configured": "border-amber-500/20 bg-amber-500/10 text-amber-400",
-  Disconnected: "border-zinc-700 bg-zinc-900 text-zinc-400",
-  Disabled: "border-zinc-800 bg-zinc-900 text-zinc-500",
-  Error: "border-red-500/20 bg-red-500/10 text-red-400",
-  Failed: "border-red-500/20 bg-red-500/10 text-red-400",
-};
-
-interface StatusBadgeProps {
-  status: Variant;
-  className?: string;
+const toneStyles: Record<string, string> = {
+  success:
+    "border-success/20 bg-success/10 text-success",
+  operational:
+    "border-success/20 bg-success/10 text-success",
+  published:
+    "border-success/20 bg-success/10 text-success",
+  enabled:
+    "border-success/20 bg-success/10 text-success",
+  connected:
+    "border-success/20 bg-success/10 text-success",
+  active:
+    "border-success/20 bg-success/10 text-success",
+  available:
+    "border-success/20 bg-success/10 text-success",
+  completed:
+    "border-success/20 bg-success/10 text-success",
+  warning:
+    "border-warning/20 bg-warning/10 text-warning",
+  scheduled:
+    "border-brand/20 bg-brand/10 text-brand",
+  publishing:
+    "border-warning/20 bg-warning/10 text-warning",
+  pending:
+    "border-warning/20 bg-warning/10 text-warning",
+  running:
+    "border-brand/20 bg-brand/10 text-brand",
+  info: "border-brand/20 bg-brand/10 text-brand",
+  generated:
+    "border-line bg-surface-2 text-ink-2",
+  draft: "border-line bg-surface-2 text-ink-3",
+  disconnected:
+    "border-line bg-surface-2 text-ink-3",
+  disabled:
+    "border-line bg-surface-2 text-ink-3",
+  inactive:
+    "border-line bg-surface-2 text-ink-3",
+  excluded:
+    "border-line bg-surface-2 text-ink-3",
+  used: "border-line bg-surface-2 text-ink-2",
+  error: "border-danger/20 bg-danger/10 text-danger",
+  failed: "border-danger/20 bg-danger/10 text-danger",
+  expired: "border-danger/20 bg-danger/10 text-danger",
+  "not configured":
+    "border-warning/20 bg-warning/10 text-warning",
 }
 
-export function StatusBadge({ status, className }: StatusBadgeProps) {
+interface StatusBadgeProps {
+  status: string
+  className?: string
+  dot?: boolean
+}
+
+export function StatusBadge({
+  status,
+  className,
+  dot = true,
+}: StatusBadgeProps) {
+  const key = status.toLowerCase().replace(/[\s_]+/g, " ").trim()
+  const style = toneStyles[key] ?? "border-line bg-surface-2 text-ink-2"
+
   return (
     <span
       className={cn(
-        "inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-xs font-medium tracking-tight",
-        variantStyles[status] ?? "border-zinc-800 bg-zinc-900 text-zinc-400",
+        "inline-flex items-center gap-1.5 rounded-full border px-2 py-0.5 text-[11px] font-medium whitespace-nowrap",
+        style,
         className
       )}
     >
-      <span className="h-1.5 w-1.5 rounded-full bg-current opacity-80" />
+      {dot && <span className="size-1.5 shrink-0 rounded-full bg-current opacity-90" />}
       {status}
     </span>
-  );
+  )
 }

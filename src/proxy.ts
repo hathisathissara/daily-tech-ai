@@ -2,8 +2,20 @@ import { NextRequest, NextResponse } from "next/server";
 import { jwtVerify } from "jose";
 
 const SESSION_COOKIE_NAME = "daily_tech_session";
+const DASHBOARD_PATH = "/dashboard";
 
-const PUBLIC_PATHS = ["/login", "/setup", "/api/auth/login", "/api/auth/setup", "/api/auth/logout"];
+const AUTH_ENTRY_PATHS = ["/login", "/setup"];
+const PUBLIC_PAGE_PATHS = [
+  ...AUTH_ENTRY_PATHS,
+  "/privacy-policy",
+  "/terms",
+  "/data-deletion",
+];
+const PUBLIC_API_PATHS = [
+  "/api/auth/login",
+  "/api/auth/setup",
+  "/api/auth/logout",
+];
 
 async function isValidToken(token: string): Promise<boolean> {
   const secret = process.env.JWT_SECRET;
@@ -16,15 +28,34 @@ async function isValidToken(token: string): Promise<boolean> {
   }
 }
 
-export async function middleware(request: NextRequest) {
+export async function proxy(request: NextRequest) {
   const { pathname } = request.nextUrl;
 
   // Allow static assets & Next internals
   if (
     pathname.startsWith("/_next") ||
-    pathname.startsWith("/favicon.ico") ||
-    PUBLIC_PATHS.some((p) => pathname.startsWith(p))
+    pathname.startsWith("/favicon.ico")
   ) {
+    return NextResponse.next();
+  }
+
+  const token = request.cookies.get(SESSION_COOKIE_NAME)?.value;
+  const authenticated = token ? await isValidToken(token) : false;
+
+  // An active session must never land on an entry screen or the root redirect.
+  if (
+    authenticated &&
+    (pathname === "/" || AUTH_ENTRY_PATHS.includes(pathname))
+  ) {
+    return NextResponse.redirect(new URL(DASHBOARD_PATH, request.url));
+  }
+
+  // Public auth endpoints must remain reachable so login/logout can work.
+  if (PUBLIC_API_PATHS.some((path) => pathname.startsWith(path))) {
+    return NextResponse.next();
+  }
+
+  if (PUBLIC_PAGE_PATHS.some((path) => pathname.startsWith(path))) {
     return NextResponse.next();
   }
 
@@ -36,9 +67,6 @@ export async function middleware(request: NextRequest) {
   ) {
     return NextResponse.next();
   }
-
-  const token = request.cookies.get(SESSION_COOKIE_NAME)?.value;
-  const authenticated = token ? await isValidToken(token) : false;
 
   if (!authenticated) {
     if (pathname.startsWith("/api/")) {

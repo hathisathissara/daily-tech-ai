@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { Save } from "lucide-react";
+import { Save, SlidersHorizontal } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
@@ -16,23 +16,30 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { StatusBadge } from "@/components/dashboard/StatusBadge";
+import { PageHeader } from "@/components/layout/PageHeader";
+import { Skeleton } from "@/components/ui/skeleton";
+import { useToast } from "@/components/ui/toast";
+
+type CaptionLength = "short" | "medium" | "long";
 
 export default function AISettingsPage() {
+  const { success, error: toastError } = useToast();
+  const [loading, setLoading] = useState(true);
   const [geminiConfigured, setGeminiConfigured] = useState(false);
   const [textModel, setTextModel] = useState("gemini-3.5-flash-lite");
   const [imageModel, setImageModel] = useState("imagen-3.0-generate-002");
   const [writingTone, setWritingTone] = useState("");
-  const [captionLength, setCaptionLength] = useState("medium");
+  const [captionLength, setCaptionLength] = useState<CaptionLength>("medium");
   const [hashtagCount, setHashtagCount] = useState(5);
   const [imageStyle, setImageStyle] = useState("");
   const [useWebResearch, setUseWebResearch] = useState(true);
   const [saving, setSaving] = useState(false);
-  const [message, setMessage] = useState<string | null>(null);
 
   useEffect(() => {
     fetch("/api/ai-settings")
-      .then((res) => res.json())
+      .then((res) => (res.ok ? res.json() : null))
       .then((data) => {
+        if (!data) throw new Error("Fetch failed");
         setGeminiConfigured(Boolean(data.geminiConfigured));
         if (data.settings) {
           setTextModel(data.settings.textModel);
@@ -43,151 +50,183 @@ export default function AISettingsPage() {
           setImageStyle(data.settings.imageStyle);
           setUseWebResearch(data.settings.useWebResearch);
         }
-      });
+      })
+      .catch(() => toastError("Could not load AI settings"))
+      .finally(() => setLoading(false));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  const handleSave = async (e: React.FormEvent) => {
-    e.preventDefault();
+  const handleSave = async (event: React.FormEvent) => {
+    event.preventDefault();
     setSaving(true);
-    setMessage(null);
-    const res = await fetch("/api/ai-settings", {
-      method: "PATCH",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        textModel,
-        imageModel,
-        writingTone,
-        captionLength,
-        hashtagCount: Number(hashtagCount),
-        imageStyle,
-        useWebResearch,
-      }),
-    });
-    setMessage(
-      res.ok ? "AI settings saved successfully." : "Failed to save settings."
-    );
-    setSaving(false);
+    try {
+      const res = await fetch("/api/ai-settings", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          textModel,
+          imageModel,
+          writingTone,
+          captionLength,
+          hashtagCount: Number(hashtagCount),
+          imageStyle,
+          useWebResearch,
+        }),
+      });
+      if (!res.ok) throw new Error("Save failed");
+      success("Settings saved", "AI configuration updated successfully.");
+    } catch {
+      toastError("Could not save settings", "Please try again.");
+    } finally {
+      setSaving(false);
+    }
   };
 
   return (
-    <div className="mx-auto max-w-3xl space-y-6">
-      <Card className="border-zinc-800/80 bg-[#0d0d10]">
-        <CardHeader className="flex flex-row items-center justify-between">
-          <div>
-            <CardTitle className="text-base text-zinc-100">
-              Gemini AI Configuration
-            </CardTitle>
-            <p className="mt-1 text-xs text-zinc-400">
-              Configure models, research grounding, tone, and image aesthetics
-            </p>
+    <div className="mx-auto w-full max-w-3xl space-y-6">
+      <PageHeader
+        title="AI Settings"
+        description="Configure models, research grounding, tone, and image aesthetics."
+      />
+
+      <Card>
+        <CardHeader className="flex flex-row items-center justify-between gap-3 border-b border-line/70 pb-3">
+          <div className="flex items-center gap-2">
+            <SlidersHorizontal className="size-4 text-ink-3" />
+            <CardTitle>Gemini configuration</CardTitle>
           </div>
-          <StatusBadge
-            status={geminiConfigured ? "Operational" : "Not Configured"}
-          />
+          {loading ? (
+            <Skeleton className="h-5 w-24 rounded-full" />
+          ) : (
+            <StatusBadge
+              status={geminiConfigured ? "Operational" : "Not Configured"}
+            />
+          )}
         </CardHeader>
-        <CardContent>
-          <form onSubmit={handleSave} className="space-y-5">
-            <div className="grid gap-4 sm:grid-cols-2">
-              <div className="space-y-1.5">
-                <Label className="text-xs text-zinc-300">Gemini Text Model</Label>
+        <CardContent className="pt-5">
+          {loading ? (
+            <div className="space-y-5">
+              {Array.from({ length: 5 }).map((_, index) => (
+                <Skeleton key={index} className="h-10 w-full" />
+              ))}
+            </div>
+          ) : (
+            <form onSubmit={handleSave} className="space-y-5">
+              <div className="grid gap-4 sm:grid-cols-2">
+                <Field label="Gemini text model" htmlFor="text-model">
+                  <Input
+                    id="text-model"
+                    value={textModel}
+                    onChange={(event) => setTextModel(event.target.value)}
+                    className="font-mono text-xs"
+                  />
+                </Field>
+                <Field label="Image model" htmlFor="image-model">
+                  <Input
+                    id="image-model"
+                    value={imageModel}
+                    onChange={(event) => setImageModel(event.target.value)}
+                    className="font-mono text-xs"
+                  />
+                </Field>
+              </div>
+
+              <div className="grid gap-4 sm:grid-cols-2">
+                <Field label="Caption length" htmlFor="caption-length">
+                  <Select
+                    value={captionLength}
+                    onValueChange={(value) =>
+                      setCaptionLength((value as CaptionLength) ?? "medium")
+                    }
+                  >
+                    <SelectTrigger id="caption-length" className="w-full">
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="short">Short (60–110 words)</SelectItem>
+                      <SelectItem value="medium">Medium (110–170 words)</SelectItem>
+                      <SelectItem value="long">Long (180–260 words)</SelectItem>
+                    </SelectContent>
+                  </Select>
+                </Field>
+                <Field label="Hashtag count" htmlFor="hashtag-count">
+                  <Input
+                    id="hashtag-count"
+                    type="number"
+                    min={1}
+                    max={15}
+                    value={hashtagCount}
+                    onChange={(event) => setHashtagCount(Number(event.target.value))}
+                  />
+                </Field>
+              </div>
+
+              <Field label="Writing tone" htmlFor="writing-tone">
                 <Input
-                  value={textModel}
-                  onChange={(e) => setTextModel(e.target.value)}
-                  className="border-zinc-800 bg-zinc-950 text-zinc-100"
+                  id="writing-tone"
+                  value={writingTone}
+                  onChange={(event) => setWritingTone(event.target.value)}
+                  placeholder="e.g. Professional, concise, and technically accurate"
+                />
+              </Field>
+
+              <Field label="Image style directive" htmlFor="image-style">
+                <Textarea
+                  id="image-style"
+                  rows={3}
+                  value={imageStyle}
+                  onChange={(event) => setImageStyle(event.target.value)}
+                />
+              </Field>
+
+              <div className="flex items-center justify-between gap-4 rounded-lg bg-canvas/50 p-3.5 ring-1 ring-line">
+                <div className="min-w-0">
+                  <p className="text-sm font-medium text-ink">
+                    Web research grounding
+                  </p>
+                  <p className="mt-0.5 text-[11px] leading-relaxed text-ink-3">
+                    Ground posts in live verified sources with automatic
+                    evergreen fallback.
+                  </p>
+                </div>
+                <Switch
+                  checked={useWebResearch}
+                  onCheckedChange={setUseWebResearch}
+                  aria-label="Enable web research"
                 />
               </div>
 
-              <div className="space-y-1.5">
-                <Label className="text-xs text-zinc-300">
-                  Gemini / Imagen Image Model
-                </Label>
-                <Input
-                  value={imageModel}
-                  onChange={(e) => setImageModel(e.target.value)}
-                  className="border-zinc-800 bg-zinc-950 text-zinc-100"
-                />
+              <div className="flex justify-end border-t border-line/70 pt-4">
+                <Button type="submit" disabled={saving}>
+                  {saving ? (
+                    <span className="size-3.5 animate-spin rounded-full border-2 border-canvas/30 border-t-canvas" />
+                  ) : (
+                    <Save className="size-4" />
+                  )}
+                  {saving ? "Saving..." : "Save configuration"}
+                </Button>
               </div>
-            </div>
-
-            <div className="grid gap-4 sm:grid-cols-2">
-              <div className="space-y-1.5">
-                <Label className="text-xs text-zinc-300">Caption Length</Label>
-                <Select value={captionLength} onValueChange={setCaptionLength}>
-                  <SelectTrigger className="border-zinc-800 bg-zinc-950 text-zinc-200">
-                    <SelectValue />
-                  </SelectTrigger>
-                  <SelectContent className="border-zinc-800 bg-[#0d0d10] text-zinc-200">
-                    <SelectItem value="short">Short (60–110 words)</SelectItem>
-                    <SelectItem value="medium">Medium (110–170 words)</SelectItem>
-                    <SelectItem value="long">Long (180–260 words)</SelectItem>
-                  </SelectContent>
-                </Select>
-              </div>
-
-              <div className="space-y-1.5">
-                <Label className="text-xs text-zinc-300">Hashtag Count</Label>
-                <Input
-                  type="number"
-                  min={1}
-                  max={15}
-                  value={hashtagCount}
-                  onChange={(e) => setHashtagCount(Number(e.target.value))}
-                  className="border-zinc-800 bg-zinc-950 text-zinc-100"
-                />
-              </div>
-            </div>
-
-            <div className="space-y-1.5">
-              <Label className="text-xs text-zinc-300">Writing Tone</Label>
-              <Input
-                value={writingTone}
-                onChange={(e) => setWritingTone(e.target.value)}
-                className="border-zinc-800 bg-zinc-950 text-zinc-100"
-              />
-            </div>
-
-            <div className="space-y-1.5">
-              <Label className="text-xs text-zinc-300">
-                Image Style Directive
-              </Label>
-              <Textarea
-                rows={3}
-                value={imageStyle}
-                onChange={(e) => setImageStyle(e.target.value)}
-                className="border-zinc-800 bg-zinc-950 text-zinc-100"
-              />
-            </div>
-
-            <div className="flex items-center justify-between rounded-lg border border-zinc-800 bg-zinc-950/60 p-3.5">
-              <div>
-                <p className="text-xs font-medium text-zinc-200">
-                  Google Search Web Research
-                </p>
-                <p className="text-[11px] text-zinc-500">
-                  Ground posts in live verified web sources with automatic evergreen fallback
-                </p>
-              </div>
-              <Switch
-                checked={useWebResearch}
-                onCheckedChange={setUseWebResearch}
-              />
-            </div>
-
-            {message && (
-              <p className="text-xs text-zinc-300">{message}</p>
-            )}
-
-            <Button
-              type="submit"
-              disabled={saving}
-              className="bg-zinc-100 text-zinc-950 hover:bg-white"
-            >
-              <Save className="mr-2 h-4 w-4" />
-              {saving ? "Saving..." : "Save Configuration"}
-            </Button>
-          </form>
+            </form>
+          )}
         </CardContent>
       </Card>
+    </div>
+  );
+}
+
+function Field({
+  label,
+  htmlFor,
+  children,
+}: {
+  label: string;
+  htmlFor: string;
+  children: React.ReactNode;
+}) {
+  return (
+    <div className="space-y-2">
+      <Label htmlFor={htmlFor}>{label}</Label>
+      {children}
     </div>
   );
 }

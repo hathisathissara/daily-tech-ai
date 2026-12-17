@@ -1,72 +1,63 @@
-"use client";
-
-import { DailyMetric } from "@/types/dashboard";
+import type { DailyMetric } from "@/types/dashboard"
+import { ChartNoAxesCombined } from "lucide-react"
+import { EmptyState } from "@/components/ui/empty-state"
 
 interface PerformanceChartProps {
-  data: DailyMetric[];
+  data: DailyMetric[]
 }
 
 export function PerformanceChart({ data }: PerformanceChartProps) {
   if (!data || data.length === 0) {
     return (
-      <div className="flex h-56 flex-col items-center justify-center rounded-lg border border-dashed border-zinc-800 bg-zinc-950/40 px-4 text-center">
-        <p className="text-sm font-medium text-zinc-300">
-          No publishing metrics recorded yet
-        </p>
-        <p className="mt-1 max-w-sm text-xs text-zinc-500">
-          Real daily publishing and failure metrics from MongoDB will appear here once posts are processed.
-        </p>
-      </div>
-    );
+      <EmptyState
+        compact
+        icon={ChartNoAxesCombined}
+        title="No publishing metrics yet"
+        description="Daily publishing and failure activity will appear here once posts are processed."
+      />
+    )
   }
 
-  const maxVal = Math.max(
-    1,
-    ...data.map((d) => d.published + d.failed)
-  );
+  const maxVal = Math.max(1, ...data.map((d) => d.published + d.failed))
 
   return (
-    <div className="space-y-4">
-      <div className="flex h-52 items-end gap-2 pt-4">
+    <div className="space-y-5">
+      <div className="flex h-48 items-end gap-1.5 sm:gap-2.5">
         {data.map((item) => {
-          const pubHeight = Math.round((item.published / maxVal) * 100);
-          const failHeight = Math.round((item.failed / maxVal) * 100);
+          const total = item.published + item.failed
+          const publishedHeight = total === 0 ? 0 : Math.max(2, Math.round((item.published / maxVal) * 100))
+          const failedHeight = total === 0 ? 0 : Math.max(2, Math.round((item.failed / maxVal) * 100))
           return (
-            <div
-              key={item.date}
-              className="group flex flex-1 flex-col items-center gap-2"
-            >
-              <div className="flex h-40 w-full max-w-[32px] flex-col justify-end gap-0.5 rounded-md bg-zinc-900/60 p-1">
-                {item.failed > 0 && (
-                  <div
-                    style={{ height: `${failHeight}%` }}
-                    className="w-full rounded-sm bg-red-500/70 transition-all"
-                    title={`Failed: ${item.failed}`}
-                  />
-                )}
-                {item.published > 0 && (
-                  <div
-                    style={{ height: `${pubHeight}%` }}
-                    className="w-full rounded-sm bg-zinc-200 transition-all group-hover:bg-white"
-                    title={`Published: ${item.published}`}
-                  />
-                )}
+            <div key={item.date} className="group flex h-full flex-1 flex-col items-center justify-end gap-2">
+              <div className="relative flex h-[150px] w-full max-w-9 flex-col justify-end overflow-hidden rounded-md bg-canvas/60 ring-1 ring-line/60">
+                <div className="absolute inset-x-0 bottom-0 h-px bg-line/60" />
+                <div className="absolute inset-x-0 bottom-1/2 h-px bg-line/40" />
+                <div
+                  className="w-full rounded-t-[3px] bg-brand/80 transition-all duration-300 group-hover:bg-brand"
+                  style={{ height: `${publishedHeight}%` }}
+                  title={`Published: ${item.published}`}
+                />
+                <div
+                  className="w-full rounded-b-[2px] bg-danger/60 transition-all duration-300 group-hover:bg-danger/80"
+                  style={{ height: `${failedHeight}%` }}
+                  title={`Failed: ${item.failed}`}
+                />
               </div>
-              <span className="text-[11px] text-zinc-500">{item.date}</span>
+              <span className="text-[10px] whitespace-nowrap text-ink-3">{item.date}</span>
             </div>
-          );
+          )
         })}
       </div>
-      <div className="flex items-center gap-4 text-xs text-zinc-400">
+      <div className="flex items-center gap-4 border-t border-line/70 pt-3 text-[11px] text-ink-3">
         <span className="flex items-center gap-1.5">
-          <span className="h-2 w-2 rounded-sm bg-zinc-200" />
+          <span className="size-2 rounded-[2px] bg-brand" />
           Published
         </span>
         <span className="flex items-center gap-1.5">
-          <span className="h-2 w-2 rounded-sm bg-red-500/70" />
+          <span className="size-2 rounded-[2px] bg-danger/70" />
           Failed
         </span>
       </div>
     </div>
-  );
+  )
 }
