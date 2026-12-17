@@ -8,12 +8,12 @@ const badgeVariants = cva(
   {
     variants: {
       variant: {
-        default: "bg-brand/15 text-brand",
+        default: "border-brand/25 bg-brand/15 text-bright",
         secondary: "bg-surface-2 text-ink-2",
-        destructive: "bg-danger/12 text-danger",
+        destructive: "border-danger/20 bg-danger/12 text-danger",
         outline: "border-line bg-transparent text-ink-2",
         ghost: "text-ink-3 hover:bg-surface-2 hover:text-ink",
-        link: "text-brand underline-offset-4 hover:underline",
+        link: "text-bright underline-offset-4 hover:underline",
       },
     },
     defaultVariants: {

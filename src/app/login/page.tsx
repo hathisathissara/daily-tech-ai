@@ -92,18 +92,18 @@ export default function LoginPage() {
   };
 
   return (
-    <main className="relative flex min-h-screen items-center justify-center overflow-hidden bg-canvas px-4 py-10 sm:px-6 lg:px-12">
+    <main className="ambient-field relative flex min-h-screen items-center justify-center overflow-hidden bg-canvas px-4 py-10 sm:px-6 lg:px-12">
       <div className="auth-grid pointer-events-none absolute inset-0" aria-hidden="true" />
       <div
-        className="pointer-events-none absolute top-1/3 -left-40 size-96 rounded-full bg-brand/[0.07] blur-[120px]"
+        className="pointer-events-none absolute top-1/3 -left-40 size-96 rounded-full bg-brand/10 blur-[120px]"
         aria-hidden="true"
       />
 
-      <div className="relative grid w-full max-w-5xl overflow-hidden rounded-2xl bg-surface ring-1 ring-line shadow-[0_32px_100px_-32px_rgba(0,0,0,0.9)] lg:grid-cols-2">
+      <div className="neon-shadow relative grid w-full max-w-5xl overflow-hidden rounded-2xl bg-surface/90 ring-1 ring-line backdrop-blur-xl lg:grid-cols-2">
         {/* Brand / marketing panel */}
-        <section className="relative hidden flex-col justify-between overflow-hidden bg-sidebar p-10 lg:flex">
+        <section className="relative hidden flex-col justify-between overflow-hidden bg-sidebar/95 p-10 lg:flex">
           <div
-            className="pointer-events-none absolute -right-24 -bottom-24 size-80 rounded-full bg-brand/[0.08] blur-[90px]"
+            className="pointer-events-none absolute -right-24 -bottom-24 size-80 rounded-full bg-bright/10 blur-[90px]"
             aria-hidden="true"
           />
           <div className="relative">
@@ -120,7 +120,7 @@ export default function LoginPage() {
           <div className="relative space-y-5">
             {highlights.map((item) => (
               <div key={item.title} className="flex items-start gap-3">
-                <span className="flex size-9 shrink-0 items-center justify-center rounded-lg bg-brand/10 text-brand ring-1 ring-brand/15">
+                <span className="flex size-9 shrink-0 items-center justify-center rounded-lg bg-brand/15 text-bright ring-1 ring-brand/25 shadow-[0_0_16px_-8px_rgba(0,212,255,0.8)]">
                   <item.icon className="size-4" />
                 </span>
                 <div>
@@ -138,7 +138,7 @@ export default function LoginPage() {
         </section>
 
         {/* Sign-in form */}
-        <section className="bg-surface p-6 sm:p-10">
+        <section className="bg-surface/70 p-6 sm:p-10">
           <div className="mx-auto w-full max-w-sm">
             <div className="lg:hidden">
               <BrandMark className="size-9" />
@@ -246,7 +246,7 @@ export default function LoginPage() {
               >
                 <Link
                   href="/privacy-policy"
-                  className="rounded-sm transition-colors hover:text-brand hover:underline"
+                  className="rounded-sm transition-colors hover:text-bright hover:underline"
                 >
                   Privacy Policy
                 </Link>
@@ -255,7 +255,7 @@ export default function LoginPage() {
                 </span>
                 <Link
                   href="/terms"
-                  className="rounded-sm transition-colors hover:text-brand hover:underline"
+                  className="rounded-sm transition-colors hover:text-bright hover:underline"
                 >
                   Terms of Service
                 </Link>
@@ -264,7 +264,7 @@ export default function LoginPage() {
                 </span>
                 <Link
                   href="/data-deletion"
-                  className="rounded-sm transition-colors hover:text-brand hover:underline"
+                  className="rounded-sm transition-colors hover:text-bright hover:underline"
                 >
                   User Data Deletion
                 </Link>

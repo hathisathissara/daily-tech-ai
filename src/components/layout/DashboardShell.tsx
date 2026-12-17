@@ -40,7 +40,7 @@ export function DashboardShell({ children, title }: DashboardShellProps) {
   }, []);
 
   return (
-    <div className="min-h-screen bg-canvas text-ink">
+    <div className="ambient-field min-h-screen bg-canvas text-ink">
       {/* Desktop sidebar */}
       <div
         className={cn(

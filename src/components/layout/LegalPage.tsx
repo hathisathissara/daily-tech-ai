@@ -10,7 +10,7 @@ interface LegalPageProps {
 
 export function LegalPage({ title, lastUpdated, children }: LegalPageProps) {
   return (
-    <main className="relative min-h-screen overflow-hidden bg-canvas px-4 py-10 sm:px-6 sm:py-16">
+    <main className="ambient-field relative min-h-screen overflow-hidden bg-canvas px-4 py-10 sm:px-6 sm:py-16">
       <div className="auth-grid pointer-events-none absolute inset-0" aria-hidden="true" />
       <div className="relative mx-auto w-full max-w-3xl space-y-6">
         <div className="flex items-center justify-between gap-4">
@@ -48,13 +48,13 @@ export function LegalPage({ title, lastUpdated, children }: LegalPageProps) {
         </Card>
 
         <div className="flex flex-wrap items-center justify-center gap-x-4 gap-y-2 pb-4 text-[11px] text-ink-3">
-          <Link href="/privacy-policy" className="hover:text-brand hover:underline">
+          <Link href="/privacy-policy" className="hover:text-bright hover:underline">
             Privacy Policy
           </Link>
-          <Link href="/terms" className="hover:text-brand hover:underline">
+          <Link href="/terms" className="hover:text-bright hover:underline">
             Terms of Service
           </Link>
-          <Link href="/data-deletion" className="hover:text-brand hover:underline">
+          <Link href="/data-deletion" className="hover:text-bright hover:underline">
             Data Deletion
           </Link>
         </div>

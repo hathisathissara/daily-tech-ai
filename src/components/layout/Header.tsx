@@ -63,7 +63,7 @@ export function Header({ title, onMenuClick, userEmail }: HeaderProps) {
   };
 
   return (
-    <header className="sticky top-0 z-30 flex h-16 shrink-0 items-center justify-between gap-3 border-b border-line bg-canvas/85 px-4 backdrop-blur-xl sm:px-6 lg:px-8">
+    <header className="dashboard-header-glow sticky top-0 z-30 flex h-16 shrink-0 items-center justify-between gap-3 border-b border-line bg-header/90 px-4 shadow-[0_12px_32px_-30px_rgba(22,119,255,0.7)] backdrop-blur-xl sm:px-6 lg:px-8">
       <div className="flex min-w-0 items-center gap-2.5">
         <Button
           variant="ghost"
@@ -101,7 +101,7 @@ export function Header({ title, onMenuClick, userEmail }: HeaderProps) {
               />
             }
           >
-            <span className="flex size-7 items-center justify-center rounded-lg bg-brand/12 text-[10px] font-semibold text-brand ring-1 ring-brand/20">
+            <span className="flex size-7 items-center justify-center rounded-lg bg-brand/15 text-[10px] font-semibold text-bright ring-1 ring-brand/25">
               {initials}
             </span>
             <span className="hidden max-w-40 truncate text-xs font-medium sm:inline">

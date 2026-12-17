@@ -20,14 +20,14 @@ const toneStyles: Record<string, string> = {
   warning:
     "border-warning/20 bg-warning/10 text-warning",
   scheduled:
-    "border-brand/20 bg-brand/10 text-brand",
+    "border-brand/25 bg-brand/15 text-bright",
   publishing:
     "border-warning/20 bg-warning/10 text-warning",
   pending:
     "border-warning/20 bg-warning/10 text-warning",
   running:
-    "border-brand/20 bg-brand/10 text-brand",
-  info: "border-brand/20 bg-brand/10 text-brand",
+    "border-brand/25 bg-brand/15 text-bright",
+  info: "border-info/30 bg-info/10 text-info",
   generated:
     "border-line bg-surface-2 text-ink-2",
   draft: "border-line bg-surface-2 text-ink-3",

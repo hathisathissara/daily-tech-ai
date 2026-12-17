@@ -10,7 +10,7 @@ export function BrandMark({ className, iconClassName }: BrandMarkProps) {
   return (
     <span
       className={cn(
-        "relative flex shrink-0 items-center justify-center rounded-[10px] bg-brand/12 text-brand ring-1 ring-brand/25",
+        "relative flex shrink-0 items-center justify-center rounded-[10px] bg-gradient-to-br from-brand/25 to-bright/10 text-bright ring-1 ring-brand/30 shadow-[0_0_18px_-8px_rgba(0,212,255,0.7)]",
         className
       )}
     >

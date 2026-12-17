@@ -103,7 +103,7 @@ export function Sidebar({
   return (
     <aside
       className={cn(
-        "flex h-full flex-col bg-sidebar transition-[width] duration-200 ease-out",
+        "sidebar-ambient flex h-full flex-col shadow-[1px_0_0_0_rgba(38,54,79,0.8),8px_0_32px_-28px_rgba(22,119,255,0.4)] backdrop-blur-xl transition-[width] duration-200 ease-out",
         collapsed ? "w-16" : "w-64"
       )}
     >
@@ -180,17 +180,17 @@ export function Sidebar({
                         "group/nav relative flex items-center rounded-lg text-[13px] font-medium transition-colors",
                         collapsed ? "h-9 justify-center" : "h-9 gap-3 px-3",
                         isActive
-                          ? "bg-brand/10 text-ink"
-                          : "text-ink-3 hover:bg-surface-2/70 hover:text-ink-2"
+                          ? "bg-gradient-to-r from-brand/25 via-brand/12 to-transparent text-ink shadow-[0_0_18px_-10px_rgba(22,119,255,0.65)]"
+                          : "text-[#7b93b8] hover:bg-brand/10 hover:text-bright"
                       )}
                     >
                       {isActive && (
-                        <span className="absolute inset-y-1.5 left-0 w-0.5 rounded-full bg-brand" />
+                        <span className="absolute inset-y-1.5 left-0 w-0.5 rounded-full bg-gradient-to-b from-bright to-brand shadow-[0_0_10px_rgba(0,212,255,0.8)]" />
                       )}
                       <item.icon
                         className={cn(
                           "size-[17px] shrink-0",
-                          isActive ? "text-brand" : "text-ink-3 group-hover/nav:text-ink-2"
+                          isActive ? "text-bright drop-shadow-[0_0_6px_rgba(0,212,255,0.6)]" : "text-[#7b93b8] group-hover/nav:text-bright"
                         )}
                       />
                       {!collapsed && <span className="truncate">{item.label}</span>}
@@ -228,7 +228,7 @@ export function Sidebar({
             collapsed ? "justify-center p-1.5" : "gap-2.5 p-2"
           )}
         >
-          <span className="flex size-8 shrink-0 items-center justify-center rounded-lg bg-brand/12 text-[11px] font-semibold text-brand ring-1 ring-brand/20">
+          <span className="flex size-8 shrink-0 items-center justify-center rounded-lg bg-brand/15 text-[11px] font-semibold text-bright ring-1 ring-brand/25">
             {initials}
           </span>
           {!collapsed && (

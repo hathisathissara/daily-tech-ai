@@ -41,8 +41,8 @@ const variantConfig: Record<
   },
   info: {
     icon: Info,
-    accent: "text-brand",
-    ring: "border-brand/25",
+    accent: "text-info",
+    ring: "border-info/30",
   },
 }
 
@@ -94,7 +94,7 @@ export function ToastProvider({ children }: { children: React.ReactNode }) {
               key={item.id}
               role="status"
               className={cn(
-                "enter pointer-events-auto flex w-full items-start gap-3 rounded-xl bg-surface-2/95 p-3.5 shadow-[0_18px_50px_-18px_rgba(0,0,0,0.9)] ring-1 backdrop-blur-xl",
+                "enter pointer-events-auto flex w-full items-start gap-3 rounded-xl bg-surface/95 p-3.5 shadow-[0_18px_50px_-24px_rgba(3,7,18,0.95),0_0_24px_-16px_rgba(22,119,255,0.45)] ring-1 backdrop-blur-xl",
                 config.ring
               )}
             >

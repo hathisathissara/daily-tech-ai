@@ -172,7 +172,7 @@ export default function CalendarPage() {
                           : ""
                       );
                     }}
-                    className="flex w-full items-center justify-between gap-3 rounded-lg bg-surface-2/50 p-3 text-left ring-1 ring-line/70 transition-colors hover:bg-surface-2 hover:ring-[#35404e]"
+                    className="flex w-full items-center justify-between gap-3 rounded-lg bg-surface-2/50 p-3 text-left ring-1 ring-line/70 transition-colors hover:bg-surface-2 hover:ring-brand/35"
                   >
                     <div className="min-w-0">
                       <p className="truncate text-sm font-medium text-ink">

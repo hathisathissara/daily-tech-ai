@@ -11,17 +11,17 @@ export const metadata: Metadata = {
 
 export default function NotFound() {
   return (
-    <main className="relative flex min-h-screen items-center justify-center overflow-hidden bg-canvas px-4 py-12 sm:px-6">
+    <main className="ambient-field relative flex min-h-screen items-center justify-center overflow-hidden bg-canvas px-4 py-12 sm:px-6">
       <div
         className="auth-grid pointer-events-none absolute inset-0"
         aria-hidden="true"
       />
       <div
-        className="pointer-events-none absolute top-1/3 -left-40 size-96 rounded-full bg-brand/[0.07] blur-[120px]"
+        className="pointer-events-none absolute top-1/3 -left-40 size-96 rounded-full bg-brand/10 blur-[120px]"
         aria-hidden="true"
       />
 
-      <section className="relative w-full max-w-lg overflow-hidden rounded-2xl bg-surface p-6 ring-1 ring-line shadow-[0_32px_100px_-32px_rgba(0,0,0,0.9)] sm:p-10">
+      <section className="neon-shadow relative w-full max-w-lg overflow-hidden rounded-2xl bg-surface/90 p-6 ring-1 ring-line backdrop-blur-xl sm:p-10">
         <div className="flex items-center justify-between gap-4">
           <Link
             href="/dashboard"
@@ -36,7 +36,7 @@ export default function NotFound() {
         </div>
 
         <div className="mt-10 flex flex-col items-center text-center">
-          <span className="flex size-12 items-center justify-center rounded-xl bg-brand/10 text-brand ring-1 ring-brand/20">
+          <span className="flex size-12 items-center justify-center rounded-xl bg-brand/15 text-bright ring-1 ring-brand/25 shadow-[0_0_18px_-8px_rgba(0,212,255,0.8)]">
             <SearchX className="size-5" />
           </span>
 

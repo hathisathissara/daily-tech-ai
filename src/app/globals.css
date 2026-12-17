@@ -24,16 +24,19 @@
   --color-ring: hsl(var(--ring));
 
   /* Product palette */
-  --color-canvas: #0b0d10;
-  --color-sidebar: #101318;
-  --color-surface: #151a21;
-  --color-surface-2: #1b212b;
-  --color-line: #252c36;
-  --color-ink: #f5f7fa;
-  --color-ink-2: #9ba4b0;
-  --color-ink-3: #697586;
-  --color-brand: #8b9cf7;
-  --color-success: #22c55e;
+  --color-canvas: #030712;
+  --color-sidebar: #080f1d;
+  --color-header: #080d18;
+  --color-surface: #111b2c;
+  --color-surface-2: #0d1728;
+  --color-line: #26364f;
+  --color-ink: #f8fafc;
+  --color-ink-2: #94a3b8;
+  --color-ink-3: #64748b;
+  --color-brand: #1677ff;
+  --color-bright: #00d4ff;
+  --color-info: #38bdf8;
+  --color-success: #00d68f;
   --color-warning: #f59e0b;
   --color-danger: #ef4444;
 
@@ -47,25 +50,25 @@
 }
 
 :root {
-  --background: 220 18% 5%;
-  --foreground: 210 20% 98%;
-  --card: 216 22% 11%;
-  --card-foreground: 210 20% 98%;
-  --popover: 216 22% 11%;
-  --popover-foreground: 210 20% 98%;
-  --primary: 231 87% 76%;
-  --primary-foreground: 220 18% 7%;
-  --secondary: 218 23% 14%;
-  --secondary-foreground: 210 20% 98%;
-  --muted: 216 22% 11%;
-  --muted-foreground: 214 12% 65%;
-  --accent: 218 23% 14%;
-  --accent-foreground: 210 20% 98%;
+  --background: 224 71% 4%;
+  --foreground: 210 40% 98%;
+  --card: 216 44% 12%;
+  --card-foreground: 210 40% 98%;
+  --popover: 216 44% 12%;
+  --popover-foreground: 210 40% 98%;
+  --primary: 213 100% 54%;
+  --primary-foreground: 210 40% 98%;
+  --secondary: 218 43% 11%;
+  --secondary-foreground: 210 40% 98%;
+  --muted: 218 43% 11%;
+  --muted-foreground: 215 16% 65%;
+  --accent: 213 100% 54%;
+  --accent-foreground: 210 40% 98%;
   --destructive: 0 84% 60%;
   --destructive-foreground: 0 0% 98%;
-  --border: 216 19% 18%;
-  --input: 216 19% 18%;
-  --ring: 231 87% 76%;
+  --border: 216 34% 23%;
+  --input: 216 34% 23%;
+  --ring: 213 100% 54%;
   --radius: 0.75rem;
 }
 
@@ -80,8 +83,8 @@
   }
 
   body {
-    background-color: #0b0d10;
-    color: #f5f7fa;
+    background-color: #030712;
+    color: #f8fafc;
     font-feature-settings: "cv02", "cv03", "cv04", "cv11";
     -webkit-font-smoothing: antialiased;
     -moz-osx-font-smoothing: grayscale;
@@ -89,13 +92,13 @@
   }
 
   ::selection {
-    background: rgb(139 156 247 / 0.28);
-    color: #f5f7fa;
+    background: rgb(22 119 255 / 0.3);
+    color: #f8fafc;
   }
 
   /* Keyboard focus fallback for elements without a component ring. */
   :where(a, button, input, textarea, select, [role="button"], [tabindex]):focus-visible {
-    outline: 2px solid rgb(139 156 247 / 0.75);
+    outline: 2px solid rgb(0 212 255 / 0.8);
     outline-offset: 2px;
   }
 
@@ -118,30 +121,30 @@
 }
 
 ::-webkit-scrollbar-thumb {
-  background: #252c36;
-  border: 2px solid #0b0d10;
+  background: #26364f;
+  border: 2px solid #030712;
   border-radius: 9999px;
 }
 
 ::-webkit-scrollbar-thumb:hover {
-  background: #3a4452;
+  background: #35608f;
 }
 
 * {
   scrollbar-width: thin;
-  scrollbar-color: #252c36 transparent;
+  scrollbar-color: #26364f transparent;
 }
 
 @utility skeleton {
   position: relative;
   overflow: hidden;
-  background-color: #1b212b;
+  background-color: #0d1728;
 }
 
 @utility skeleton-shimmer {
   position: relative;
   overflow: hidden;
-  background-color: #1b212b;
+  background-color: #0d1728;
 
   &::after {
     content: "";
@@ -151,7 +154,7 @@
     background-image: linear-gradient(
       90deg,
       transparent,
-      rgb(245 247 250 / 0.05),
+      rgb(22 119 255 / 0.08),
       transparent
     );
     animation: skeleton-sweep 1.6s infinite;
@@ -179,13 +182,144 @@
   animation: fade-rise 220ms ease-out both;
 }
 
-/* Subtle ambient field used on authentication screens. */
+/* Ambient neon field for application and authentication surfaces. */
+@utility ambient-field {
+  position: relative;
+  isolation: isolate;
+  background-image:
+    radial-gradient(ellipse 65% 48% at 74% 14%, rgb(0 102 255 / 0.12), transparent 70%),
+    radial-gradient(ellipse 48% 42% at 10% 76%, rgb(0 70 200 / 0.1), transparent 72%),
+    radial-gradient(ellipse 42% 32% at 96% 62%, rgb(0 212 255 / 0.055), transparent 74%),
+    radial-gradient(ellipse at center, transparent 48%, rgb(2 5 15 / 0.38) 100%);
+  background-attachment: fixed;
+
+  &::before,
+  &::after {
+    position: absolute;
+    inset: 0;
+    pointer-events: none;
+    content: "";
+  }
+
+  &::before {
+    z-index: -2;
+    background:
+      linear-gradient(
+        145deg,
+        transparent 0 38.8%,
+        rgb(0 102 255 / 0.05) 39%,
+        rgb(0 140 255 / 0.3) 39.12%,
+        rgb(0 212 255 / 0.52) 39.2%,
+        rgb(0 140 255 / 0.12) 39.34%,
+        transparent 39.55%
+      ),
+      linear-gradient(
+        153deg,
+        transparent 0 58.2%,
+        rgb(0 102 255 / 0.04) 58.35%,
+        rgb(0 140 255 / 0.22) 58.48%,
+        transparent 58.78%
+      ),
+      linear-gradient(
+        137deg,
+        transparent 0 23.8%,
+        rgb(0 102 255 / 0.16) 24%,
+        rgb(0 140 255 / 0.06) 24.14%,
+        transparent 24.42%
+      );
+    filter: blur(2px);
+    opacity: 0.78;
+  }
+
+  &::after {
+    z-index: -1;
+    background:
+      radial-gradient(ellipse 36% 16% at 18% 72%, rgb(0 102 255 / 0.12), transparent 74%),
+      radial-gradient(ellipse 32% 14% at 78% 34%, rgb(0 212 255 / 0.08), transparent 76%);
+    filter: blur(32px);
+    opacity: 0.8;
+  }
+}
+
 @utility auth-grid {
   background-image:
-    linear-gradient(to right, rgb(139 156 247 / 0.045) 1px, transparent 1px),
-    linear-gradient(to bottom, rgb(139 156 247 / 0.045) 1px, transparent 1px);
+    linear-gradient(to right, rgb(22 119 255 / 0.055) 1px, transparent 1px),
+    linear-gradient(to bottom, rgb(22 119 255 / 0.055) 1px, transparent 1px);
   background-size: 48px 48px;
   mask-image: radial-gradient(ellipse 70% 60% at 50% 45%, black, transparent 100%);
+}
+
+/* Shared soft elevation used by panels, popovers and modals. */
+@utility neon-shadow {
+  box-shadow:
+    0 18px 50px -28px rgb(3 7 18 / 0.9),
+    0 0 28px -18px rgb(22 119 255 / 0.28);
+}
+
+.dashboard-header-glow {
+  isolation: isolate;
+}
+
+.dashboard-header-glow::before {
+  position: absolute;
+  z-index: 0;
+  bottom: -1px;
+  left: 20%;
+  width: 30%;
+  height: 2px;
+  transform: rotate(-10deg);
+  transform-origin: left center;
+  background: linear-gradient(
+    90deg,
+    transparent,
+    #0066ff 12%,
+    #008cff 42%,
+    #00d4ff 70%,
+    transparent
+  );
+  box-shadow: 0 0 8px rgb(0 140 255 / 0.85), 0 0 20px rgb(0 102 255 / 0.52);
+  filter: blur(0.35px);
+  content: "";
+  pointer-events: none;
+}
+
+.dashboard-header-glow::after {
+  position: absolute;
+  z-index: 0;
+  bottom: -4px;
+  left: 13%;
+  width: 31%;
+  height: 1px;
+  transform: rotate(-10deg);
+  transform-origin: left center;
+  background: linear-gradient(90deg, transparent, #0066ff 28%, #008cff 58%, transparent);
+  box-shadow: 0 0 14px rgb(0 102 255 / 0.6);
+  content: "";
+  pointer-events: none;
+}
+
+.dashboard-header-glow > * {
+  position: relative;
+  z-index: 1;
+}
+
+.sidebar-ambient {
+  background-color: rgb(8 15 29 / 0.96);
+  background-image:
+    radial-gradient(ellipse 75% 30% at 100% 58%, rgb(0 102 255 / 0.12), transparent 72%),
+    radial-gradient(ellipse 85% 22% at 0% 100%, rgb(0 212 255 / 0.07), transparent 75%),
+    linear-gradient(180deg, rgb(8 15 29 / 0.94), rgb(8 15 29 / 0.98));
+}
+
+@media (max-width: 640px) {
+  .ambient-field::before {
+    opacity: 0.48;
+  }
+
+  .ambient-field::after {
+    opacity: 0.55;
+    filter: blur(22px);
+  }
 }
 
 @media (prefers-reduced-motion: reduce) {

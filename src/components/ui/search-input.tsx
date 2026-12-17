@@ -30,7 +30,7 @@ export function SearchInput({
         placeholder={placeholder}
         disabled={disabled}
         aria-label={ariaLabel}
-        className="h-9 w-full rounded-[10px] border border-line bg-canvas/60 pr-9 pl-9 text-xs text-ink outline-none transition-colors placeholder:text-ink-3/80 hover:border-[#35404e] focus-visible:border-brand/60 focus-visible:ring-3 focus-visible:ring-brand/15 disabled:opacity-50 [&::-webkit-search-cancel-button]:hidden"
+        className="h-9 w-full rounded-[10px] border border-line bg-surface-2/70 pr-9 pl-9 text-xs text-ink outline-none transition-[border-color,box-shadow] placeholder:text-ink-3 hover:border-brand/35 focus-visible:border-brand focus-visible:ring-3 focus-visible:ring-brand/20 focus-visible:shadow-[0_0_20px_-12px_rgba(22,119,255,0.9)] disabled:opacity-50 [&::-webkit-search-cancel-button]:hidden"
       />
       {value && (
         <button

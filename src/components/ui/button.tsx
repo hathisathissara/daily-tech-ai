@@ -8,16 +8,16 @@ const buttonVariants = cva(
     variants: {
       variant: {
         default:
-          "bg-brand text-canvas font-semibold shadow-[0_1px_0_rgb(255_255_255/0.18)_inset] hover:bg-[#9caaF9] active:bg-[#7d8ee8]",
+          "bg-gradient-to-r from-brand to-[#2563eb] text-white font-semibold shadow-[0_6px_20px_-8px_rgba(22,119,255,0.75),0_1px_0_rgb(255_255_255/0.16)_inset] hover:brightness-110 hover:shadow-[0_8px_26px_-8px_rgba(22,119,255,0.9),0_1px_0_rgb(255_255_255/0.2)_inset] active:from-[#0f68e6] active:to-[#1d4ed8]",
         outline:
-          "border-line bg-surface-2/60 text-ink-2 hover:border-[#35404e] hover:bg-surface-2 hover:text-ink aria-expanded:bg-surface-2 aria-expanded:text-ink",
+          "border-line bg-surface-2/60 text-ink-2 hover:border-brand/45 hover:bg-surface-2 hover:text-ink hover:shadow-[0_0_18px_-10px_rgba(22,119,255,0.6)] aria-expanded:bg-surface-2 aria-expanded:text-ink",
         secondary:
-          "bg-surface-2 text-ink hover:bg-[#222a35] aria-expanded:bg-surface-2",
+          "border border-line bg-surface-2 text-ink hover:border-brand/35 hover:bg-[#15233a] aria-expanded:bg-surface-2",
         ghost:
-          "text-ink-2 hover:bg-surface-2 hover:text-ink aria-expanded:bg-surface-2 aria-expanded:text-ink",
+          "text-ink-2 hover:bg-brand/10 hover:text-bright aria-expanded:bg-surface-2 aria-expanded:text-ink",
         destructive:
           "border-danger/20 bg-danger/10 text-danger hover:border-danger/30 hover:bg-danger/15 focus-visible:ring-danger/25",
-        link: "text-brand underline-offset-4 hover:underline",
+        link: "text-bright underline-offset-4 hover:underline",
       },
       size: {
         default: "h-9 px-3.5",

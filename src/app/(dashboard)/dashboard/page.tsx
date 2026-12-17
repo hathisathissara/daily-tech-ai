@@ -78,7 +78,7 @@ async function DashboardContent() {
         description="A live snapshot of your AI content pipeline, publishing health, and upcoming activity."
         actions={
           <span className="inline-flex items-center gap-2 rounded-lg border border-line bg-surface px-2.5 py-1.5 text-[11px] text-ink-3">
-            <span className="size-1.5 rounded-full bg-success shadow-[0_0_0_3px_rgba(34,197,94,0.12)]" />
+            <span className="size-1.5 rounded-full bg-success shadow-[0_0_0_3px_rgba(0,214,143,0.14),0_0_10px_rgba(0,214,143,0.8)]" />
             Live data
           </span>
         }
@@ -105,7 +105,7 @@ async function DashboardContent() {
           value={stats.todaysPosts}
           subtitle="Asia/Colombo day"
           icon={CheckCircle2}
-          tone="brand"
+          tone="violet"
         />
         <StatCard
           title="Scheduled"
@@ -131,18 +131,21 @@ async function DashboardContent() {
           label="AI Generation"
           value="Gemini AI Engine"
           status={stats.aiStatus}
+          tone="brand"
         />
         <HealthCard
           icon={Share2}
           label="Facebook Page"
           value="Meta Graph API"
           status={stats.facebookStatus}
+          tone="success"
         />
         <HealthCard
           icon={Power}
           label="Daily Automation"
           value={automationTiming}
           status={stats.automationEnabled ? "Enabled" : "Disabled"}
+          tone="neutral"
         />
       </div>
 
@@ -318,17 +321,38 @@ function HealthCard({
   label,
   value,
   status,
+  tone,
 }: {
   icon: typeof Sparkles;
   label: string;
   value: string;
   status: string;
+  tone: "brand" | "success" | "neutral";
 }) {
+  const toneStyles = {
+    brand: {
+      icon: "bg-brand/15 text-bright ring-brand/25 shadow-[0_0_16px_-8px_rgba(0,212,255,0.75)]",
+      rail: "after:via-bright/80 after:shadow-[0_0_12px_rgba(0,212,255,0.7)]",
+    },
+    success: {
+      icon: "bg-success/10 text-success ring-success/20",
+      rail: "after:via-success/80 after:shadow-[0_0_12px_rgba(0,214,143,0.65)]",
+    },
+    neutral: {
+      icon: "bg-surface-2 text-ink-2 ring-line",
+      rail: "after:via-brand/60 after:shadow-[0_0_10px_rgba(22,119,255,0.55)]",
+    },
+  }[tone];
+
   return (
-    <Card>
+    <Card
+      className={`after:absolute after:inset-x-5 after:bottom-0 after:h-px after:bg-gradient-to-r after:from-transparent after:to-transparent ${toneStyles.rail}`}
+    >
       <CardContent className="flex items-center justify-between gap-3">
         <div className="flex min-w-0 items-center gap-3">
-          <span className="flex size-9 shrink-0 items-center justify-center rounded-lg bg-surface-2 text-ink-2 ring-1 ring-line">
+          <span
+            className={`flex size-9 shrink-0 items-center justify-center rounded-lg ring-1 ${toneStyles.icon}`}
+          >
             <Icon className="size-4" />
           </span>
           <div className="min-w-0">

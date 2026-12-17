@@ -16,7 +16,7 @@ export function Skeleton({
 
 export function StatCardSkeleton() {
   return (
-    <div className="rounded-xl bg-surface p-4 ring-1 ring-line">
+    <div className="rounded-xl bg-surface/90 p-4 ring-1 ring-line">
       <Skeleton className="h-3 w-24" />
       <Skeleton className="mt-4 h-7 w-16" />
       <Skeleton className="mt-3 h-2.5 w-32" />
@@ -30,7 +30,7 @@ export function TableSkeleton({ rows = 5 }: { rows?: number }) {
       {Array.from({ length: rows }).map((_, index) => (
         <div
           key={index}
-          className="flex items-center gap-4 rounded-lg bg-surface-2/40 p-3"
+          className="flex items-center gap-4 rounded-lg bg-surface-2/50 p-3"
         >
           <Skeleton className="size-9 shrink-0 rounded-lg" />
           <div className="flex-1 space-y-2">
