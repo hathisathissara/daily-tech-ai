@@ -157,12 +157,20 @@ export default function LoginPage() {
                 <Label htmlFor="email">Email address</Label>
                 <Input
                   id="email"
+                  name="email"
                   type="email"
                   autoComplete="username"
+                  enterKeyHint="next"
                   value={email}
                   onChange={(event) => {
                     setEmail(event.target.value);
                     setFieldError((prev) => ({ ...prev, email: undefined }));
+                  }}
+                  onKeyDown={(event) => {
+                    if (event.key === "Enter") {
+                      event.preventDefault();
+                      document.getElementById("password")?.focus();
+                    }
                   }}
                   placeholder="admin@yourdomain.com"
                   aria-invalid={Boolean(fieldError.email)}
@@ -181,8 +189,10 @@ export default function LoginPage() {
                 <div className="relative">
                   <Input
                     id="password"
+                    name="password"
                     type={showPassword ? "text" : "password"}
                     autoComplete="current-password"
+                    enterKeyHint="go"
                     value={password}
                     onChange={(event) => {
                       setPassword(event.target.value);

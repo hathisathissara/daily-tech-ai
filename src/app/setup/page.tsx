@@ -165,12 +165,20 @@ export default function SetupPage() {
                 <Label htmlFor="email">Admin email</Label>
                 <Input
                   id="email"
+                  name="email"
                   type="email"
                   autoComplete="username"
+                  enterKeyHint="next"
                   value={email}
                   onChange={(event) => {
                     setEmail(event.target.value);
                     setFieldError((prev) => ({ ...prev, email: undefined }));
+                  }}
+                  onKeyDown={(event) => {
+                    if (event.key === "Enter") {
+                      event.preventDefault();
+                      document.getElementById("password")?.focus();
+                    }
                   }}
                   placeholder="admin@yourdomain.com"
                   aria-invalid={Boolean(fieldError.email)}
@@ -186,12 +194,20 @@ export default function SetupPage() {
                 <div className="relative">
                   <Input
                     id="password"
+                    name="password"
                     type={showPassword ? "text" : "password"}
                     autoComplete="new-password"
+                    enterKeyHint="next"
                     value={password}
                     onChange={(event) => {
                       setPassword(event.target.value);
                       setFieldError((prev) => ({ ...prev, password: undefined }));
+                    }}
+                    onKeyDown={(event) => {
+                      if (event.key === "Enter") {
+                        event.preventDefault();
+                        document.getElementById("confirm")?.focus();
+                      }
                     }}
                     placeholder="At least 10 characters"
                     className="pr-10"
@@ -220,8 +236,10 @@ export default function SetupPage() {
                 <Label htmlFor="confirm">Confirm password</Label>
                 <Input
                   id="confirm"
+                  name="confirm"
                   type={showPassword ? "text" : "password"}
                   autoComplete="new-password"
+                  enterKeyHint="done"
                   value={confirm}
                   onChange={(event) => {
                     setConfirm(event.target.value);
