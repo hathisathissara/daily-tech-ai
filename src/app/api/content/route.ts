@@ -5,7 +5,7 @@ import { connectDB } from "@/lib/mongodb";
 import { Post } from "@/models/Post";
 
 const createPostSchema = z.object({
-  title: z.string().min(3),
+  title: z.string().min(3).optional(),
   topic: z.string().min(2),
   caption: z.string().min(10),
   hashtags: z.array(z.string()).default([]),
@@ -51,6 +51,7 @@ export async function POST(request: NextRequest) {
 
     const post = await Post.create({
       ...parsed.data,
+      title: parsed.data.title?.trim() || parsed.data.topic,
       scheduledAt: parsed.data.scheduledAt
         ? new Date(parsed.data.scheduledAt)
         : null,

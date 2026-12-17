@@ -13,13 +13,45 @@ const generatedPostSchema = z.object({
   category: z.string().min(2),
   caption: z.string().min(60).max(2200),
   hashtags: z.array(z.string().min(2)).min(1).max(15),
-  imagePrompt: z.string().min(20).max(600),
+  imagePrompt: z.string().min(20).max(700),
 });
 
 export type GeneratedPostPayload = z.infer<typeof generatedPostSchema> & {
   sourceUrls: string[];
   isEvergreen: boolean;
 };
+
+const EMOJI_PATTERN =
+  /[\u{1F000}-\u{1FAFF}\u{2600}-\u{27BF}\u{FE0F}\u{1F1E6}-\u{1F1FF}]/u;
+
+function isValidTitle(title: string): boolean {
+  const wordCount = title.trim().split(/\s+/).filter(Boolean).length;
+  return (
+    wordCount >= 6 &&
+    wordCount <= 14 &&
+    !title.includes("#") &&
+    !EMOJI_PATTERN.test(title)
+  );
+}
+
+function normalizeGeneratedPayload(
+  parsedJson: unknown
+): z.infer<typeof generatedPostSchema> {
+  const validated = generatedPostSchema.parse(parsedJson);
+
+  let title = validated.title.trim().replace(/\s+/g, " ");
+  if (!isValidTitle(title)) {
+    // Keep generation resilient: fall back to the topic when the model ignores title rules.
+    title = validated.topic.trim().replace(/\s+/g, " ");
+  }
+
+  let caption = validated.caption.trim();
+  if (caption.toLowerCase().startsWith(title.toLowerCase())) {
+    caption = caption.slice(title.length).trim().replace(/^[,:;.\-\s]+/, "");
+  }
+
+  return { ...validated, title, caption };
+}
 
 function getGeminiClient(): GoogleGenAI {
   const apiKey = process.env.GEMINI_API_KEY;
@@ -190,20 +222,21 @@ Avoid repeating these topics:
 ${avoidList.slice(0, 20).join(", ") || "None"}
 
 Rules:
-- Original title and caption (never copy articles verbatim).
-- No misleading claims or invented statistics.
-- Suitable for a tech-focused Facebook Page (hook + concise value + subtle call-to-engagement).
-- For "imagePrompt": describe a 4:5 portrait visual in this style: "${settings.imageStyle}".
-- Image prompt MUST explicitly avoid any text, letters, watermarks, logos, or copyrighted brand assets.
+- Produce two separate fields: "title" and "caption".
+- "title" must be a short, engaging, meaningful headline (ideally 6-14 words), relevant to the actual topic, attention-grabbing but not clickbait, with no emojis and no hashtags.
+- "caption" is the complete Facebook post body (hook + concise value + subtle call-to-engagement where appropriate). Do NOT repeat the title at the start of the caption or anywhere unnecessarily.
+- The caption must NOT include hashtags at the end.
+- Original writing only (never copy articles verbatim). No misleading claims or invented statistics.
+- For "imagePrompt": describe a 4:5 portrait visual in this style: "${settings.imageStyle}". The image should include the article title as a prominent, large, bold, highly readable headline with strong contrast, premium dark technology composition, and proper spacing/alignment. The title text in the image must match the "title" field exactly and be spelled correctly. Keep the headline concise enough to fit the image. Do NOT put the full caption, paragraphs, or hashtags on the image. Do NOT include logos, watermarks, or copyrighted brand assets.
 
 Return ONLY valid JSON matching this exact structure:
 {
-  "title": "string",
+  "title": "Headline (6-14 words, no emojis, no hashtags)",
   "topic": "short topic name",
   "category": "${selectedCategory}",
-  "caption": "engaging Facebook caption without hashtags at the end",
+  "caption": "engaging Facebook caption body without the title repeated and without hashtags",
   "hashtags": ["#Tech", "#AI"],
-  "imagePrompt": "detailed visual prompt with no text or logos"
+  "imagePrompt": "detailed 4:5 visual prompt that includes the exact title as prominent headline text, no caption/hashtags/logos/watermarks"
 }
 `;
 
@@ -214,7 +247,7 @@ Return ONLY valid JSON matching this exact structure:
 
   const rawText = genResponse.text ?? "";
   const parsedJson = extractJsonFromText(rawText);
-  const validated = generatedPostSchema.parse(parsedJson);
+  const validated = normalizeGeneratedPayload(parsedJson);
 
   return {
     ...validated,
@@ -290,9 +323,15 @@ Tone: ${settings.writingTone}
 Language: ${settings.language}
 Hashtag count: ${settings.hashtagCount}
 
+Rules:
+- Keep the existing title as-is (do not rewrite or repeat it).
+- "caption" must be the post body only. Do NOT repeat the title at the start or anywhere unnecessarily.
+- The caption must NOT include hashtags.
+- Keep it suitable for a tech-focused Facebook Page (hook + concise value + subtle call-to-engagement where appropriate).
+
 Return ONLY valid JSON:
 {
-  "caption": "new engaging caption without hashtags",
+  "caption": "new engaging caption body without the title repeated and without hashtags",
   "hashtags": ["#Tag1", "#Tag2"]
 }
 `;

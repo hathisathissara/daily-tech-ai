@@ -8,13 +8,18 @@ export function isCloudflareConfigured(): boolean {
 
 export function buildCloudflareTechPrompt(
   topicPrompt: string,
-  styleDirective?: string
+  styleDirective?: string,
+  title?: string
 ): string {
   const style =
     styleDirective ||
     "dark cinematic background, black and charcoal tones with subtle blue and purple lighting, realistic 3D elements, professional studio lighting";
 
-  return `${topicPrompt}. ${style}. High-quality editorial composition suitable for a professional technology page, vertical 4:5 portrait framing. Strictly NO text, NO words, NO letters, NO typography, NO watermarks, NO logos, NO brand impersonation.`;
+  const titleDirective = title?.trim()
+    ? `Feature the article headline "${title.trim()}" as a prominent, large, bold, highly readable typographic headline with strong contrast, premium editorial placement, and proper spacing/alignment. The headline text must be spelled exactly as provided and must remain concise enough to fit the frame.`
+    : "If a short headline is included in the concept, render it as a prominent, large, bold, highly readable typographic headline with strong contrast and proper spacing.";
+
+  return `${topicPrompt}. ${style}. ${titleDirective} High-quality editorial composition suitable for a professional technology page, vertical 4:5 portrait framing. Do NOT include the full caption, paragraphs, hashtags, logos, watermarks, or copyrighted brand assets. No extra text besides the headline.`;
 }
 
 function isQuotaOrAuthError(status: number, message: string): boolean {

@@ -130,7 +130,8 @@ export async function ensureSingleDailyImageForPost(
     // 4. Generate exactly ONE image via Cloudflare Workers AI & upload to Cloudinary
     const fullPrompt = buildCloudflareTechPrompt(
         post.imagePrompt || `Modern futuristic visualization of ${post.topic}`,
-        settings.imageStyle
+        settings.imageStyle,
+        post.title
     );
 
     let uploaded: { imageUrl: string; cloudinaryPublicId: string };

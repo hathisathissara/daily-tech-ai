@@ -37,7 +37,7 @@ interface PostItem {
   title: string;
   topic: string;
   caption: string;
-  hashtags: string[];
+  hashtags?: string[];
   category: string;
   imageUrl?: string;
   imagePrompt?: string;
@@ -59,6 +59,7 @@ export default function ContentPage() {
 
   const [selectedPost, setSelectedPost] = useState<PostItem | null>(null);
   const [editingPost, setEditingPost] = useState<PostItem | null>(null);
+  const [editTitle, setEditTitle] = useState("");
   const [editCaption, setEditCaption] = useState("");
   const [editHashtags, setEditHashtags] = useState("");
   const [savingEdit, setSavingEdit] = useState(false);
@@ -160,13 +161,13 @@ export default function ContentPage() {
       const res = await fetch(`/api/content/${editingPost._id}`, {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ caption: editCaption, hashtags: tags }),
+        body: JSON.stringify({ title: editTitle, caption: editCaption, hashtags: tags }),
       });
       if (!res.ok) {
         toastError("Could not save changes");
         return;
       }
-      success("Post updated", "Caption and hashtags saved.");
+      success("Post updated", "Title, caption, and hashtags saved.");
       setEditingPost(null);
       await loadPosts();
     } catch {
@@ -312,9 +313,9 @@ export default function ContentPage() {
                     {post.caption}
                   </p>
 
-                  {post.hashtags.length > 0 && (
+                  {(post.hashtags ?? []).length > 0 && (
                     <div className="flex flex-wrap gap-1.5">
-                      {post.hashtags.slice(0, 4).map((tag) => (
+                      {(post.hashtags ?? []).slice(0, 4).map((tag) => (
                         <span
                           key={tag}
                           className="rounded-md bg-surface-2 px-1.5 py-0.5 text-[10px] text-ink-3 ring-1 ring-line"
@@ -338,12 +339,13 @@ export default function ContentPage() {
                         onClick={() => setSelectedPost(post)}
                       />
                       <IconAction
-                        label="Edit caption"
+                        label="Edit title and caption"
                         icon={Pencil}
                         onClick={() => {
                           setEditingPost(post);
+                          setEditTitle(post.title);
                           setEditCaption(post.caption);
-                          setEditHashtags(post.hashtags.join(" "));
+                          setEditHashtags((post.hashtags ?? []).join(" "));
                         }}
                       />
                       <IconAction
@@ -382,27 +384,53 @@ export default function ContentPage() {
       <Dialog open={Boolean(selectedPost)} onOpenChange={() => setSelectedPost(null)}>
         <DialogContent className="max-w-xl">
           <DialogHeader>
-            <DialogTitle>{selectedPost?.title}</DialogTitle>
+            <DialogTitle className="text-lg leading-snug">
+              {selectedPost?.title}
+            </DialogTitle>
           </DialogHeader>
           {selectedPost && (
             <div className="max-h-[65vh] space-y-4 overflow-y-auto pr-1 text-xs">
-              {selectedPost.imageUrl && (
-                // eslint-disable-next-line @next/next/no-img-element
-                <img
-                  src={selectedPost.imageUrl}
-                  alt={selectedPost.title}
-                  className="mx-auto max-h-72 rounded-lg object-contain ring-1 ring-line"
-                />
-              )}
+              <div className="space-y-1.5">
+                <p className="text-[11px] font-medium uppercase tracking-wide text-ink-3">
+                  Image preview
+                </p>
+                {selectedPost.imageUrl ? (
+                  // eslint-disable-next-line @next/next/no-img-element
+                  <img
+                    src={selectedPost.imageUrl}
+                    alt={selectedPost.title}
+                    className="mx-auto max-h-72 rounded-lg object-contain ring-1 ring-line"
+                  />
+                ) : (
+                  <div className="rounded-lg bg-canvas/60 p-4 text-center text-ink-3 ring-1 ring-line">
+                    No image generated
+                  </div>
+                )}
+              </div>
               <div className="flex flex-wrap items-center gap-2">
                 <StatusBadge status={selectedPost.status} />
                 <span className="text-ink-3">{selectedPost.category}</span>
               </div>
-              <div className="whitespace-pre-wrap rounded-lg bg-canvas/60 p-3 leading-relaxed text-ink-2 ring-1 ring-line">
-                {selectedPost.caption}
-                {"\n\n"}
-                {selectedPost.hashtags.join(" ")}
+              <div className="space-y-1.5">
+                <p className="text-[11px] font-medium uppercase tracking-wide text-ink-3">
+                  Caption
+                </p>
+                <div className="whitespace-pre-wrap rounded-lg bg-canvas/60 p-3 leading-relaxed text-ink-2 ring-1 ring-line">
+                  {selectedPost.caption}
+                </div>
               </div>
+              {(selectedPost.hashtags ?? []).length > 0 && (
+                <div className="flex flex-wrap gap-1.5">
+                  {(selectedPost.hashtags ?? []).map((tag) => (
+                    <span
+                      key={tag}
+                      className="rounded-md bg-surface-2 px-1.5 py-0.5 text-[10px] text-ink-3 ring-1 ring-line"
+                    >
+                      {tag}
+                    </span>
+                  ))}
+                </div>
+              )}
               {selectedPost.imagePrompt && (
                 <div className="space-y-1.5">
                   <p className="font-medium text-ink-2">Image prompt</p>
@@ -440,9 +468,21 @@ export default function ContentPage() {
       <Dialog open={Boolean(editingPost)} onOpenChange={() => setEditingPost(null)}>
         <DialogContent className="max-w-xl">
           <DialogHeader>
-            <DialogTitle>Edit post caption</DialogTitle>
+            <DialogTitle>Edit post</DialogTitle>
           </DialogHeader>
           <div className="space-y-4">
+            <div className="space-y-2">
+              <Label htmlFor="edit-title">Title</Label>
+              <Input
+                id="edit-title"
+                value={editTitle}
+                onChange={(event) => setEditTitle(event.target.value)}
+                placeholder="Short, engaging headline"
+              />
+              <p className="text-[11px] text-ink-3">
+                The title is published as a separate headline above the caption.
+              </p>
+            </div>
             <div className="space-y-2">
               <Label htmlFor="edit-caption">Caption</Label>
               <Textarea

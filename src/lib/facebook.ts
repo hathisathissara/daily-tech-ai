@@ -266,10 +266,17 @@ export async function publishPostToFacebook(postId: string) {
     }
 
     const pageToken = decryptText(account.encryptedPageAccessToken);
-    const fullMessage =
-        post.hashtags.length > 0
-            ? `${post.caption}\n\n${post.hashtags.join(" ")}`
-            : post.caption;
+    const title = (post.title || "").trim();
+    const caption = (post.caption || "").trim();
+    const hashtags = Array.isArray(post.hashtags) ? post.hashtags.filter(Boolean).join(" ") : "";
+
+    // Format: TITLE + blank line + caption body + (optional blank line + hashtags)
+    // Fallback for older/edge-case posts with no title: publish caption only.
+    const parts: string[] = [];
+    if (title) parts.push(title);
+    if (caption) parts.push(caption);
+    const bodyText = parts.join("\n\n");
+    const fullMessage = hashtags ? `${bodyText}\n\n${hashtags}` : bodyText;
 
     post.status = "Publishing";
     await post.save();
