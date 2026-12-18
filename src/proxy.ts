@@ -28,13 +28,16 @@ async function isValidToken(token: string): Promise<boolean> {
   }
 }
 
+const PUBLIC_FILE = /\.(?:jpg|jpeg|png|gif|svg|ico|webp|avif|css|js|map|txt|xml|woff2?)$/i;
+
 export async function proxy(request: NextRequest) {
   const { pathname } = request.nextUrl;
 
   // Allow static assets & Next internals
   if (
     pathname.startsWith("/_next") ||
-    pathname.startsWith("/favicon.ico")
+    pathname === "/favicon.ico" ||
+    PUBLIC_FILE.test(pathname)
   ) {
     return NextResponse.next();
   }
@@ -80,5 +83,5 @@ export async function proxy(request: NextRequest) {
 }
 
 export const config = {
-  matcher: ["/((?!_next/static|_next/image|favicon.ico).*)"],
+  matcher: ["/((?!_next/static|_next/image|favicon.ico|.*\\..*).*)"],
 };
