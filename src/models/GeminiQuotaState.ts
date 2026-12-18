@@ -5,6 +5,7 @@ export type GeminiQuotaOperation = "research" | "content" | "regenerate";
 
 export interface IGeminiQuotaState extends Document {
   service: "gemini";
+  apiKeyHash?: string;
   status: GeminiQuotaStateStatus;
   dateKey: string;
   dailyQuotaExhausted: boolean;
@@ -20,6 +21,7 @@ export interface IGeminiQuotaState extends Document {
 const GeminiQuotaStateSchema = new Schema<IGeminiQuotaState>(
   {
     service: { type: String, enum: ["gemini"], default: "gemini", unique: true },
+    apiKeyHash: { type: String, default: "" },
     status: {
       type: String,
       enum: ["ok", "limited", "exceeded"],

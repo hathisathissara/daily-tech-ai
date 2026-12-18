@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { connectDB } from "./mongodb";
 import { getColomboDateKey } from "./colombo-time";
 import { logActivity } from "./activity";
@@ -178,6 +179,12 @@ function isDailyQuotaExhausted(error: unknown, retryAfterMs: number | null): boo
     return retryAfterMs > 60_000;
 }
 
+function getGeminiKeyFingerprint(): string {
+    const key = process.env.GEMINI_API_KEY || "";
+    if (!key) return "";
+    return createHash("sha256").update(key).digest("hex").slice(0, 16);
+}
+
 function getSingletonQuery() {
     return { service: "gemini" as const };
 }
@@ -198,6 +205,7 @@ async function markQuotaExceeded(params: {
             getSingletonQuery(),
             {
                 $set: {
+                    apiKeyHash: getGeminiKeyFingerprint(),
                     status: "exceeded",
                     dateKey: getColomboDateKey(),
                     dailyQuotaExhausted: params.dailyQuotaExhausted,
@@ -237,6 +245,7 @@ async function clearQuotaState(): Promise<void> {
             getSingletonQuery(),
             {
                 $set: {
+                    apiKeyHash: getGeminiKeyFingerprint(),
                     status: "ok",
                     dailyQuotaExhausted: false,
                     lastErrorMessage: "",
@@ -271,6 +280,12 @@ export async function isGeminiQuotaBlocked(): Promise<{
             return { blocked: false, retryAfterMs: 0 };
         }
 
+        const currentHash = getGeminiKeyFingerprint();
+        if (!state.apiKeyHash || (currentHash && state.apiKeyHash !== currentHash)) {
+            await clearQuotaState();
+            return { blocked: false, retryAfterMs: 0 };
+        }
+
         const isToday = state.dateKey === getColomboDateKey();
         const retryAfterMs = state.retryAfterAt
             ? Math.max(0, state.retryAfterAt.getTime() - Date.now())
@@ -293,6 +308,18 @@ export async function getGeminiQuotaStatus(): Promise<GeminiQuotaStatus> {
         await connectDB();
         const state = await GeminiQuotaState.findOne(getSingletonQuery()).lean();
         if (!state) {
+            return {
+                status: "ok",
+                dateKey: getColomboDateKey(),
+                dailyQuotaExhausted: false,
+            };
+        }
+        const currentHash = getGeminiKeyFingerprint();
+        const keyChanged =
+            state.status === "exceeded" &&
+            (!state.apiKeyHash || (currentHash && state.apiKeyHash !== currentHash));
+        if (keyChanged) {
+            await clearQuotaState();
             return {
                 status: "ok",
                 dateKey: getColomboDateKey(),
