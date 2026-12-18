@@ -4,8 +4,14 @@ import { connectDB } from "./mongodb";
 import { AISettings, IAISettings } from "@/models/AISettings";
 import { Post } from "@/models/Post";
 import { Topic } from "@/models/Topic";
-import { DEFAULT_TECH_CATEGORIES } from "@/models/Automation";
 import { logActivity } from "./activity";
+import {
+    generateWithGeminiRetry,
+    isGeminiQuotaError,
+    sanitizeGeminiErrorText,
+} from "./gemini-quota";
+import { resolveTopicForGeneration } from "./topic-selection";
+import type { DayOfWeek, TopicSelectionMode } from "./topic-constants";
 
 const generatedPostSchema = z.object({
   title: z.string().min(8).max(140),
@@ -19,6 +25,9 @@ const generatedPostSchema = z.object({
 export type GeneratedPostPayload = z.infer<typeof generatedPostSchema> & {
   sourceUrls: string[];
   isEvergreen: boolean;
+  selectedTopicId?: string;
+  topicSelectionMode: TopicSelectionMode;
+  selectionDay?: DayOfWeek;
 };
 
 const EMOJI_PATTERN =
@@ -96,19 +105,18 @@ function normalizeHashtags(tags: string[], maxCount: number): string[] {
 export async function generateTechPostWithGemini(options?: {
   category?: string;
   customTopic?: string;
+  timeZone?: string;
 }): Promise<GeneratedPostPayload> {
   await connectDB();
   const settings = await getAISettings();
   const ai = getGeminiClient();
 
-  const categories =
-    settings.enabledCategories.length > 0
-      ? settings.enabledCategories
-      : DEFAULT_TECH_CATEGORIES;
-
-  const selectedCategory =
-    options?.category ||
-    categories[Math.floor(Math.random() * categories.length)];
+  const topicSelection = await resolveTopicForGeneration({
+    category: options?.category,
+    customTopic: options?.customTopic,
+    timeZone: options?.timeZone,
+  });
+  const selectedCategory = topicSelection.category;
 
   // Gather recent & excluded topics to prevent repetition
   const [recentPosts, blockedOrUsedTopics, availableTopics] = await Promise.all([
@@ -127,11 +135,21 @@ export async function generateTechPostWithGemini(options?: {
       .lean(),
   ]);
 
-  const avoidList = [
-    ...recentPosts.map((p) => p.topic),
-    ...blockedOrUsedTopics.map((t) => t.title),
-  ]
-    .filter(Boolean)
+  const effectiveCustomTopic = options?.customTopic || topicSelection.customTopic;
+  const avoidList = Array.from(
+    new Set(
+      [
+        ...recentPosts.map((p) => p.topic),
+        ...recentPosts.map((p) => p.title),
+        ...blockedOrUsedTopics.map((t) => t.title),
+      ].filter(Boolean)
+    )
+  )
+    .filter(
+      (item) =>
+        !effectiveCustomTopic ||
+        item.toLowerCase() !== effectiveCustomTopic.toLowerCase()
+    )
     .slice(0, 40);
 
   const lengthGuide =
@@ -141,8 +159,8 @@ export async function generateTechPostWithGemini(options?: {
       ? "180-260 words"
       : "110-170 words";
 
-  const topicInstruction = options?.customTopic
-    ? `Focus specifically on this topic: "${options.customTopic}".`
+  const topicInstruction = effectiveCustomTopic
+    ? `Focus specifically on this topic: "${effectiveCustomTopic}".`
     : availableTopics.length > 0
     ? `You may pick one of these queued topics if relevant: ${availableTopics
         .map((t) => `"${t.title}"`)
@@ -168,13 +186,18 @@ Summarize the verified facts clearly in 4-6 bullet points. Do NOT invent any sta
 If no reliable current news can be verified, state "FALLBACK_EVERGREEN" and provide an evergreen educational technology topic summary instead.
 `;
 
-      const researchResponse = await ai.models.generateContent({
-        model: settings.textModel,
-        contents: researchPrompt,
-        config: {
-          tools: [{ googleSearch: {} }],
-        },
-      });
+      const researchResponse = await generateWithGeminiRetry(
+        "research",
+        () =>
+          ai.models.generateContent({
+            model: settings.textModel,
+            contents: researchPrompt,
+            config: {
+              tools: [{ googleSearch: {} }],
+            },
+          }),
+        { maxRetries: 1 }
+      );
 
       researchSummary = researchResponse.text ?? "";
 
@@ -196,8 +219,26 @@ If no reliable current news can be verified, state "FALLBACK_EVERGREEN" and prov
         isEvergreen = true;
       }
     } catch (err) {
-      console.warn("Web research failed, falling back to evergreen:", err);
-      isEvergreen = true;
+      if (isGeminiQuotaError(err)) {
+        // Quota exhaustion during research must gracefully fall back to the
+        // existing evergreen content generation workflow.
+        researchSummary = "";
+        sourceUrls = [];
+        isEvergreen = true;
+        await logActivity({
+          action: "GEMINI_RESEARCH_FALLBACK",
+          description:
+            "Web research hit a Gemini quota limit; continued with evergreen content generation.",
+          status: "warning",
+          metadata: { category: selectedCategory },
+        });
+      } else {
+        console.warn(
+          "Web research failed, falling back to evergreen:",
+          sanitizeGeminiErrorText(err instanceof Error ? err.message : String(err))
+        );
+        isEvergreen = true;
+      }
     }
   } else {
     isEvergreen = true;
@@ -227,7 +268,7 @@ Rules:
 - "caption" is the complete Facebook post body (hook + concise value + subtle call-to-engagement where appropriate). Do NOT repeat the title at the start of the caption or anywhere unnecessarily.
 - The caption must NOT include hashtags at the end.
 - Original writing only (never copy articles verbatim). No misleading claims or invented statistics.
-- For "imagePrompt": describe a 4:5 portrait visual in this style: "${settings.imageStyle}". The image should include the article title as a prominent, large, bold, highly readable headline with strong contrast, premium dark technology composition, and proper spacing/alignment. The title text in the image must match the "title" field exactly and be spelled correctly. Keep the headline concise enough to fit the image. Do NOT put the full caption, paragraphs, or hashtags on the image. Do NOT include logos, watermarks, or copyrighted brand assets.
+- For "imagePrompt": describe a 4:5 portrait BACKGROUND scene only in this style: "${settings.imageStyle}". The scene should visually represent the topic with a premium dark technology editorial mood, cyan/neon-blue accents, and clear negative space in the lower third for a headline overlay added later. Do NOT include any text, letters, words, numbers, typography, captions, labels, UI, logos, watermarks, or copyrighted brand assets in the image.
 
 Return ONLY valid JSON matching this exact structure:
 {
@@ -236,14 +277,16 @@ Return ONLY valid JSON matching this exact structure:
   "category": "${selectedCategory}",
   "caption": "engaging Facebook caption body without the title repeated and without hashtags",
   "hashtags": ["#Tech", "#AI"],
-  "imagePrompt": "detailed 4:5 visual prompt that includes the exact title as prominent headline text, no caption/hashtags/logos/watermarks"
+  "imagePrompt": "detailed 4:5 background-only visual prompt with no text/letters/logos/watermarks and clear space for a headline overlay"
 }
 `;
 
-  const genResponse = await ai.models.generateContent({
-    model: settings.textModel,
-    contents: generationPrompt,
-  });
+  const genResponse = await generateWithGeminiRetry("content", () =>
+    ai.models.generateContent({
+      model: settings.textModel,
+      contents: generationPrompt,
+    })
+  );
 
   const rawText = genResponse.text ?? "";
   const parsedJson = extractJsonFromText(rawText);
@@ -254,6 +297,9 @@ Return ONLY valid JSON matching this exact structure:
     hashtags: normalizeHashtags(validated.hashtags, settings.hashtagCount),
     sourceUrls,
     isEvergreen,
+    selectedTopicId: topicSelection.selectedTopicId,
+    topicSelectionMode: topicSelection.mode,
+    selectionDay: topicSelection.day,
   };
 }
 
@@ -261,44 +307,84 @@ export async function createGeneratedPostRecord(options?: {
   category?: string;
   customTopic?: string;
   scheduledAt?: Date | null;
+  idempotencyKey?: string;
+  timeZone?: string;
 }) {
   const generated = await generateTechPostWithGemini(options);
 
-  const post = await Post.create({
-    title: generated.title,
-    topic: generated.topic,
-    caption: generated.caption,
-    hashtags: generated.hashtags,
-    category: generated.category,
-    imagePrompt: generated.imagePrompt,
-    sourceUrls: generated.sourceUrls,
-    status: options?.scheduledAt ? "Scheduled" : "Generated",
-    scheduledAt: options?.scheduledAt ?? null,
-    generatedAt: new Date(),
-  });
+  // A duplicate key means a concurrent retry already created this post; reuse it.
+  if (options?.idempotencyKey) {
+    const existing = await Post.findOne({
+      idempotencyKey: options.idempotencyKey,
+    });
+    if (existing) return existing;
+  }
+
+  let post;
+  try {
+    post = await Post.create({
+      title: generated.title,
+      topic: generated.topic,
+      caption: generated.caption,
+      hashtags: generated.hashtags,
+      category: generated.category,
+      imagePrompt: generated.imagePrompt,
+      sourceUrls: generated.sourceUrls,
+      status: options?.scheduledAt ? "Scheduled" : "Generated",
+      scheduledAt: options?.scheduledAt ?? null,
+      generatedAt: new Date(),
+      idempotencyKey: options?.idempotencyKey,
+    });
+  } catch (error) {
+    if (
+      options?.idempotencyKey &&
+      typeof error === "object" &&
+      error !== null &&
+      "code" in error &&
+      (error as { code?: number }).code === 11000
+    ) {
+      const existing = await Post.findOne({
+        idempotencyKey: options.idempotencyKey,
+      });
+      if (existing) return existing;
+    }
+    throw error;
+  }
 
   // Track topic to prevent future duplicates
-  await Topic.findOneAndUpdate(
-    { title: generated.topic },
-    {
+  if (generated.selectedTopicId) {
+    await Topic.findByIdAndUpdate(generated.selectedTopicId, {
       $set: {
-        category: generated.category,
         status: "used",
         usedAt: new Date(),
       },
-    },
-    { upsert: true, returnDocument: "after" }
-  );
+    });
+  } else {
+    await Topic.findOneAndUpdate(
+      { title: generated.topic },
+      {
+        $set: {
+          category: generated.category,
+          status: "used",
+          usedAt: new Date(),
+        },
+      },
+      { upsert: true, returnDocument: "after" }
+    );
+  }
 
   await logActivity({
     action: "AI_CONTENT_GENERATED",
     description: `Generated ${
       generated.isEvergreen ? "evergreen" : "researched"
-    } post: "${generated.title}"`,
+    } post: "${generated.title}" (${generated.category} · ${generated.topic})`,
     status: "success",
     metadata: {
       postId: post._id.toString(),
       category: generated.category,
+      topic: generated.topic,
+      topicSelectionMode: generated.topicSelectionMode,
+      selectionDay: generated.selectionDay,
       sourcesCount: generated.sourceUrls.length,
     },
   });
@@ -336,10 +422,12 @@ Return ONLY valid JSON:
 }
 `;
 
-  const response = await ai.models.generateContent({
-    model: settings.textModel,
-    contents: prompt,
-  });
+  const response = await generateWithGeminiRetry("regenerate", () =>
+    ai.models.generateContent({
+      model: settings.textModel,
+      contents: prompt,
+    })
+  );
 
   const parsed = extractJsonFromText(response.text ?? "") as {
     caption: string;

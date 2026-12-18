@@ -4,11 +4,15 @@ import { FacebookAccount } from "@/models/FacebookAccount";
 import { Automation } from "@/models/Automation";
 import { ActivityLog } from "@/models/ActivityLog";
 import { DailyImageGeneration } from "@/models/DailyImageGeneration";
-import { getColomboDateKey } from "./daily-image-service";
+import { getColomboDateKey } from "./colombo-time";
+import { getImageUsage } from "./image-usage";
+import { getGeminiQuotaStatus } from "./gemini-quota";
 import {
   ActivityItem,
   DailyMetric,
   DashboardStats,
+  GeminiQuotaStatusPreview,
+  ImageUsageSummary,
   PublishedPostPreview,
   ScheduledPostPreview,
 } from "@/types/dashboard";
@@ -84,13 +88,20 @@ export async function getDashboardOverview() {
       .lean(),
   ]);
 
+  const geminiQuota: GeminiQuotaStatusPreview = await getGeminiQuotaStatus();
+
   const stats: DashboardStats = {
     totalPosts,
     publishedThisMonth,
     todaysPosts,
     scheduledPosts,
     failedPosts,
-    aiStatus: process.env.GEMINI_API_KEY ? "Operational" : "Not Configured",
+    aiStatus:
+      geminiQuota.status === "exceeded"
+        ? "Error"
+        : process.env.GEMINI_API_KEY
+        ? "Operational"
+        : "Not Configured",
     facebookStatus: fbAccount ? "Operational" : "Disconnected",
     automationEnabled: Boolean(automation?.enabled),
   };
@@ -171,6 +182,7 @@ export async function getDashboardOverview() {
       failed: counts.failed,
     })
   );
+  const imageUsage: ImageUsageSummary = await getImageUsage();
   const todayKey = getColomboDateKey();
   const todayImageDoc = await DailyImageGeneration.findOne({
     dateKey: todayKey,
@@ -183,7 +195,7 @@ export async function getDashboardOverview() {
     modelName:
       todayImageDoc?.modelName ||
       process.env.CLOUDFLARE_IMAGE_MODEL ||
-      "@cf/black-forest-labs/flux-1-schnell",
+      "@cf/black-forest-labs/flux-2-klein-4b",
     generatedAt: todayImageDoc?.generatedAt
       ? new Date(todayImageDoc.generatedAt).toLocaleString("en-US", {
         timeZone: "Asia/Colombo",
@@ -198,5 +210,12 @@ export async function getDashboardOverview() {
     recentActivity,
     performanceData,
     dailyImage,
+    imageUsage,
+    geminiQuota,
   };
 }
+
+
+
+
+

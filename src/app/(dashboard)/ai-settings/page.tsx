@@ -27,11 +27,15 @@ export default function AISettingsPage() {
   const [loading, setLoading] = useState(true);
   const [geminiConfigured, setGeminiConfigured] = useState(false);
   const [textModel, setTextModel] = useState("gemini-3.5-flash-lite");
-  const [imageModel, setImageModel] = useState("imagen-3.0-generate-002");
+  const [imageModel, setImageModel] = useState(
+    "@cf/black-forest-labs/flux-2-klein-4b"
+  );
   const [writingTone, setWritingTone] = useState("");
   const [captionLength, setCaptionLength] = useState<CaptionLength>("medium");
   const [hashtagCount, setHashtagCount] = useState(5);
   const [imageStyle, setImageStyle] = useState("");
+  const [imageWidth, setImageWidth] = useState(1080);
+  const [imageHeight, setImageHeight] = useState(1350);
   const [useWebResearch, setUseWebResearch] = useState(true);
   const [saving, setSaving] = useState(false);
 
@@ -48,6 +52,8 @@ export default function AISettingsPage() {
           setCaptionLength(data.settings.captionLength);
           setHashtagCount(data.settings.hashtagCount);
           setImageStyle(data.settings.imageStyle);
+          setImageWidth(data.settings.imageWidth ?? 1080);
+          setImageHeight(data.settings.imageHeight ?? 1350);
           setUseWebResearch(data.settings.useWebResearch);
         }
       })
@@ -70,6 +76,8 @@ export default function AISettingsPage() {
           captionLength,
           hashtagCount: Number(hashtagCount),
           imageStyle,
+          imageWidth: Number(imageWidth),
+          imageHeight: Number(imageHeight),
           useWebResearch,
         }),
       });
@@ -170,6 +178,31 @@ export default function AISettingsPage() {
                 />
               </Field>
 
+              <div className="grid gap-4 sm:grid-cols-2">
+                <Field label="Image width" htmlFor="image-width">
+                  <Input
+                    id="image-width"
+                    type="number"
+                    min={256}
+                    max={1920}
+                    step={8}
+                    value={imageWidth}
+                    onChange={(event) => setImageWidth(Number(event.target.value))}
+                  />
+                </Field>
+                <Field label="Image height" htmlFor="image-height">
+                  <Input
+                    id="image-height"
+                    type="number"
+                    min={256}
+                    max={1920}
+                    step={8}
+                    value={imageHeight}
+                    onChange={(event) => setImageHeight(Number(event.target.value))}
+                  />
+                </Field>
+              </div>
+
               <Field label="Image style directive" htmlFor="image-style">
                 <Textarea
                   id="image-style"
@@ -178,6 +211,12 @@ export default function AISettingsPage() {
                   onChange={(event) => setImageStyle(event.target.value)}
                 />
               </Field>
+              <p className="text-[11px] leading-relaxed text-ink-3">
+                Images are generated with the existing Cloudflare Workers AI
+                credentials. The model renders a text-free background; the exact
+                post title is composited afterwards. Dimensions must be between
+                256 and 1920 pixels.
+              </p>
 
               <div className="flex items-center justify-between gap-4 rounded-lg bg-canvas/50 p-3.5 ring-1 ring-line">
                 <div className="min-w-0">

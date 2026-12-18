@@ -43,6 +43,8 @@ const toneStyles: Record<string, string> = {
   error: "border-danger/20 bg-danger/10 text-danger",
   failed: "border-danger/20 bg-danger/10 text-danger",
   expired: "border-danger/20 bg-danger/10 text-danger",
+  "quota exceeded": "border-danger/20 bg-danger/10 text-danger",
+  "rate limited": "border-warning/20 bg-warning/10 text-warning",
   "not configured":
     "border-warning/20 bg-warning/10 text-warning",
 }

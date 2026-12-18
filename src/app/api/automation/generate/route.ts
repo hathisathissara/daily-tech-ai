@@ -3,6 +3,10 @@ import { runDailyContentGenerationJob } from "@/lib/daily-generation-job";
 import { getSessionUser } from "@/lib/auth";
 import { connectDB } from "@/lib/mongodb";
 import { Automation } from "@/models/Automation";
+import {
+    GeminiQuotaError,
+    isGeminiQuotaError,
+} from "@/lib/gemini-quota";
 
 function isAuthorizedCron(request: NextRequest): boolean {
     const secret = process.env.CRON_SECRET;
@@ -31,11 +35,32 @@ async function handleGenerate(request: NextRequest) {
         }
 
         const result = await runDailyContentGenerationJob();
+
+        // A quota error is a controlled outcome, not a crash: the cron receives
+        // a clear status and will try again on the next scheduled window.
+        if (result.quotaExceeded) {
+            return NextResponse.json(
+                {
+                    success: false,
+                    ...result,
+                    error:
+                        "Gemini quota exceeded. Generation was skipped without publishing incomplete content.",
+                },
+                { status: 429 }
+            );
+        }
+
         return NextResponse.json({ success: true, ...result });
     } catch (error) {
-        const message =
-            error instanceof Error ? error.message : "Daily generation failed.";
-        return NextResponse.json({ error: message }, { status: 500 });
+        const quotaExceeded =
+            error instanceof GeminiQuotaError || isGeminiQuotaError(error);
+        const message = quotaExceeded
+            ? "Gemini quota exceeded. Generation was skipped without publishing incomplete content."
+            : "Daily generation failed. Check the activity log for details.";
+        return NextResponse.json(
+            { error: message },
+            { status: quotaExceeded ? 429 : 500 }
+        );
     }
 }
 

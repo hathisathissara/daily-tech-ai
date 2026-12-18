@@ -65,3 +65,32 @@ export interface DailyImageStatusPreview {
   generatedAt?: string;
   errorMessage?: string;
 }
+
+export interface GeminiQuotaStatusPreview {
+  status: "ok" | "limited" | "exceeded";
+  dateKey: string;
+  dailyQuotaExhausted: boolean;
+  lastStatusCode?: number;
+  lastQuotaErrorAt?: string;
+  retryAfterAt?: string;
+  operation?: string | null;
+  message?: string;
+}
+
+export interface ImageUsageSummary {
+  dateKey: string;
+  target: number;
+  generate: {
+    successCount: number;
+    failedCount: number;
+    lastStatusCode?: number;
+    lastErrorMessage?: string;
+  };
+  edit: {
+    successCount: number;
+    failedCount: number;
+    lastStatusCode?: number;
+    lastErrorMessage?: string;
+  };
+  total: number;
+}

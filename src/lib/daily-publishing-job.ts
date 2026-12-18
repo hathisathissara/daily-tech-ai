@@ -5,7 +5,7 @@ import { FacebookAccount } from "@/models/FacebookAccount";
 import { Post } from "@/models/Post";
 import { decryptText } from "./crypto";
 import { publishPostToFacebook } from "./facebook";
-import { getColomboDateKey } from "./daily-image-service";
+import { getColomboDateKey } from "./colombo-time";
 import { logActivity } from "./activity";
 
 const GRAPH_BASE = "https://graph.facebook.com/v21.0";
@@ -227,7 +227,7 @@ export async function runRecoveryJob() {
         return { skipped: true, reason: "No eligible failed post to recover." };
     }
 
-    // Exponential backoff with jitter (1.5s–3.5s before retry)
+    // Exponential backoff with jitter (1.5sâ€“3.5s before retry)
     const delay = 1500 + Math.floor(Math.random() * 2000);
     await new Promise((r) => setTimeout(r, delay));
 

@@ -3,6 +3,25 @@ import { z } from "zod";
 import { requireAdmin } from "@/lib/auth";
 import { getAISettings } from "@/lib/gemini";
 import { logActivity } from "@/lib/activity";
+import { Automation } from "@/models/Automation";
+import { DEFAULT_APP_TIMEZONE } from "@/lib/colombo-time";
+import {
+  TOPIC_SELECTION_MODES,
+  getDayKeyInTimeZone,
+  normalizeWeeklySchedule,
+} from "@/lib/topic-constants";
+
+const weeklyScheduleSchema = z
+  .object({
+    monday: z.string().min(1),
+    tuesday: z.string().min(1),
+    wednesday: z.string().min(1),
+    thursday: z.string().min(1),
+    friday: z.string().min(1),
+    saturday: z.string().min(1),
+    sunday: z.string().min(1),
+  })
+  .partial();
 
 const settingsSchema = z.object({
   textModel: z.string().min(2).optional(),
@@ -14,16 +33,37 @@ const settingsSchema = z.object({
   imageStyle: z.string().min(5).optional(),
   imageQuality: z.enum(["standard", "high"]).optional(),
   useWebResearch: z.boolean().optional(),
-  enabledCategories: z.array(z.string()).min(1).optional(),
+  enabledCategories: z.array(z.string().min(1)).min(1).optional(),
+  imageWidth: z.number().int().min(256).max(1920).optional(),
+  imageHeight: z.number().int().min(256).max(1920).optional(),
+  topicMode: z.enum(TOPIC_SELECTION_MODES).optional(),
+  weeklySchedule: weeklyScheduleSchema.optional(),
 });
 
 export async function GET() {
   try {
     await requireAdmin();
-    const settings = await getAISettings();
+    const [settings, automation] = await Promise.all([
+      getAISettings(),
+      Automation.findOne().select("timezone").lean(),
+    ]);
+
+    const normalizedSchedule = normalizeWeeklySchedule(settings.weeklySchedule);
+    const topicMode = settings.topicMode === "random" ? "random" : "weekly";
+    const timezone = automation?.timezone || DEFAULT_APP_TIMEZONE;
+    const currentDay = getDayKeyInTimeZone(new Date(), timezone);
+
     return NextResponse.json({
-      settings,
+      settings: {
+        ...settings.toObject(),
+        topicMode,
+        weeklySchedule: normalizedSchedule,
+      },
       geminiConfigured: Boolean(process.env.GEMINI_API_KEY),
+      scheduleContext: {
+        timezone,
+        currentDay,
+      },
     });
   } catch (error) {
     if (error instanceof Error && error.message === "UNAUTHORIZED") {
@@ -49,16 +89,43 @@ export async function PATCH(request: NextRequest) {
     }
 
     const settings = await getAISettings();
-    Object.assign(settings, parsed.data);
+    const { weeklySchedule, ...rest } = parsed.data;
+    Object.assign(settings, rest);
+
+    if (weeklySchedule) {
+      settings.weeklySchedule = normalizeWeeklySchedule({
+        ...normalizeWeeklySchedule(settings.weeklySchedule),
+        ...weeklySchedule,
+      });
+      settings.markModified("weeklySchedule");
+    }
+
     await settings.save();
+
+    if (parsed.data.enabledCategories) {
+      await Automation.updateMany(
+        {},
+        { $set: { enabledCategories: parsed.data.enabledCategories } }
+      );
+    }
 
     await logActivity({
       action: "AI_SETTINGS_UPDATED",
-      description: "Administrator updated Gemini AI configuration",
+      description: "Administrator updated Gemini AI and topic selection configuration",
       status: "info",
+      metadata: {
+        topicMode: settings.topicMode,
+        enabledCategoriesCount: settings.enabledCategories?.length ?? 0,
+      },
     });
 
-    return NextResponse.json({ settings });
+    return NextResponse.json({
+      settings: {
+        ...settings.toObject(),
+        topicMode: settings.topicMode === "random" ? "random" : "weekly",
+        weeklySchedule: normalizeWeeklySchedule(settings.weeklySchedule),
+      },
+    });
   } catch (error) {
     if (error instanceof Error && error.message === "UNAUTHORIZED") {
       return NextResponse.json({ error: "Unauthorized" }, { status: 401 });

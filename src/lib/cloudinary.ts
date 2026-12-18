@@ -1,4 +1,9 @@
+import { randomUUID } from "node:crypto";
 import { v2 as cloudinary } from "cloudinary";
+import {
+  optimizeImageBuffer,
+  type OptimizedImageResult,
+} from "./image-optimizer";
 
 function configureCloudinary() {
   const cloudName = process.env.CLOUDINARY_CLOUD_NAME;
@@ -19,32 +24,67 @@ function configureCloudinary() {
   });
 }
 
+export interface OptimizedUploadResult {
+  imageUrl: string;
+  cloudinaryPublicId: string;
+  mimeType: OptimizedImageResult["mimeType"];
+  width: number;
+  height: number;
+}
+
+/**
+ * Optimizes the image to WebP with Sharp, then uploads the WebP buffer
+ * directly to the existing "daily-tech-ai" Cloudinary folder.
+ */
 export async function uploadPostImageToCloudinary(
-  base64Data: string,
-  mimeType = "image/png"
-): Promise<{ imageUrl: string; cloudinaryPublicId: string }> {
+  image: Buffer,
+  options?: { alreadyOptimized?: boolean }
+): Promise<OptimizedUploadResult> {
   configureCloudinary();
 
-  const dataUri = `data:${mimeType};base64,${base64Data}`;
+  const optimized = await optimizeImageBuffer(image, {
+    alreadyOptimized: options?.alreadyOptimized,
+  });
 
-  const result = await cloudinary.uploader.upload(dataUri, {
-    folder: "daily-tech-ai",
-    resource_type: "image",
-    transformation: [
+  const uploaded = await new Promise<{
+    secure_url: string;
+    public_id: string;
+  }>((resolve, reject) => {
+    const stream = cloudinary.uploader.upload_stream(
       {
-        width: 1080,
-        height: 1350,
-        crop: "fill",
-        gravity: "auto",
-        quality: "auto:good",
-        fetch_format: "jpg",
+        folder: "daily-tech-ai",
+        resource_type: "image",
+        format: "webp",
+        filename: `optimized-${randomUUID()}.webp`,
+        use_filename: true,
+        unique_filename: true,
+        transformation: [{ quality: "auto:good" }],
       },
-    ],
+      (error, result) => {
+        if (error) {
+          reject(error);
+          return;
+        }
+        if (!result?.secure_url || !result.public_id) {
+          reject(new Error("Cloudinary upload returned no image URL."));
+          return;
+        }
+        resolve({
+          secure_url: result.secure_url,
+          public_id: result.public_id,
+        });
+      }
+    );
+
+    stream.end(optimized.buffer);
   });
 
   return {
-    imageUrl: result.secure_url,
-    cloudinaryPublicId: result.public_id,
+    imageUrl: uploaded.secure_url,
+    cloudinaryPublicId: uploaded.public_id,
+    mimeType: optimized.mimeType,
+    width: optimized.width,
+    height: optimized.height,
   };
 }
 

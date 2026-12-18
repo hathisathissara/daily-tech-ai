@@ -1,4 +1,6 @@
 import { uploadPostImageToCloudinary } from "./cloudinary";
+import { overlayHeadlineOnImage } from "./image-compositor";
+import { DEFAULT_IMAGE_MODEL } from "./image-models";
 
 export function isCloudflareConfigured(): boolean {
   return Boolean(
@@ -6,20 +8,74 @@ export function isCloudflareConfigured(): boolean {
   );
 }
 
+export interface ImageDimensions {
+  width: number;
+  height: number;
+}
+
+export type CloudflareImageOperation = "generate" | "edit";
+
+export interface CloudflareImageError extends Error {
+  status?: number;
+  nonRetryable?: boolean;
+  quota?: boolean;
+  operation?: CloudflareImageOperation;
+}
+
+const NO_TEXT_DIRECTIVE =
+  "No text, no letters, no words, no numbers, no typography, no captions, no labels, no watermarks, no logos, no brand marks, no UI screenshots with readable text.";
+
+/**
+ * Builds a background-only prompt. The published headline is added separately
+ * via Sharp+SVG, so the image model must never render text itself.
+ */
 export function buildCloudflareTechPrompt(
   topicPrompt: string,
   styleDirective?: string,
-  title?: string
+  // Kept for backward-compatible call sites; intentionally ignored so the
+  // image model never renders text.
+  _title?: string,
+  dimensions?: ImageDimensions
 ): string {
   const style =
     styleDirective ||
-    "dark cinematic background, black and charcoal tones with subtle blue and purple lighting, realistic 3D elements, professional studio lighting";
+    "dark cinematic technology editorial background, black and charcoal tones with subtle cyan and neon-blue accent lighting, realistic 3D elements, professional studio lighting, premium depth and atmosphere";
 
-  const titleDirective = title?.trim()
-    ? `Feature the article headline "${title.trim()}" as a prominent, large, bold, highly readable typographic headline with strong contrast, premium editorial placement, and proper spacing/alignment. The headline text must be spelled exactly as provided and must remain concise enough to fit the frame.`
-    : "If a short headline is included in the concept, render it as a prominent, large, bold, highly readable typographic headline with strong contrast and proper spacing.";
+  const normalized = dimensions
+    ? normalizeDimensions(dimensions.width, dimensions.height)
+    : null;
+  const framing = normalized
+    ? `${normalized.width}x${normalized.height} composition`
+    : "Vertical 4:5 portrait composition";
 
-  return `${topicPrompt}. ${style}. ${titleDirective} High-quality editorial composition suitable for a professional technology page, vertical 4:5 portrait framing. Do NOT include the full caption, paragraphs, hashtags, logos, watermarks, or copyrighted brand assets. No extra text besides the headline.`;
+  return `Background scene only: ${topicPrompt}. ${style}. ${framing}. Clean visual scene with clear negative space in the lower third for a headline overlay added later. ${NO_TEXT_DIRECTIVE}`;
+}
+
+export function buildImageEditPrompt(
+  editPrompt: string,
+  preserveOriginal = false
+): string {
+  const base = editPrompt.trim();
+  const preserve = preserveOriginal
+    ? " Preserve the main subjects, objects, composition, and important details of the original image unless the instruction explicitly asks to change them."
+    : "";
+  return `${base}. ${preserve} ${NO_TEXT_DIRECTIVE}`;
+}
+
+export function normalizeDimensions(
+  width?: number,
+  height?: number,
+  fallback: ImageDimensions = { width: 1024, height: 1280 }
+): ImageDimensions {
+  const clamp = (value: number | undefined, defaultValue: number) => {
+    const parsed = Number(value);
+    if (!Number.isFinite(parsed)) return defaultValue;
+    return Math.max(256, Math.min(1920, Math.round(parsed)));
+  };
+  return {
+    width: clamp(width, fallback.width),
+    height: clamp(height, fallback.height),
+  };
 }
 
 function isQuotaOrAuthError(status: number, message: string): boolean {
@@ -29,91 +85,185 @@ function isQuotaOrAuthError(status: number, message: string): boolean {
     lower.includes("quota") ||
     lower.includes("limit") ||
     lower.includes("exhausted") ||
-    lower.includes("insufficient")
+    lower.includes("insufficient") ||
+    lower.includes("neuron") ||
+    lower.includes("ratelimit")
   );
 }
 
-async function callCloudflareWorkersAI(
-  prompt: string,
-  model: string
-): Promise<{ base64: string; mimeType: string }> {
+function makeCloudflareError(
+  message: string,
+  status?: number,
+  operation?: CloudflareImageOperation
+): CloudflareImageError {
+  const err = new Error(message) as CloudflareImageError;
+  err.status = status;
+  err.quota = status
+    ? isQuotaOrAuthError(status, message)
+    : isQuotaOrAuthError(0, message);
+  err.nonRetryable = err.quota;
+  err.operation = operation;
+  return err;
+}
+
+function getCloudflareEndpoint(model: string): string {
   const accountId = process.env.CLOUDFLARE_ACCOUNT_ID;
   const apiToken = process.env.CLOUDFLARE_API_TOKEN;
 
   if (!accountId || !apiToken) {
-    throw new Error(
+    throw makeCloudflareError(
       "CLOUDFLARE_ACCOUNT_ID and CLOUDFLARE_API_TOKEN are not configured."
     );
   }
 
-  const endpoint = `https://api.cloudflare.com/client/v4/accounts/${accountId}/ai/run/${model}`;
+  return `https://api.cloudflare.com/client/v4/accounts/${accountId}/ai/run/${model}`;
+}
 
-  const response = await fetch(endpoint, {
-    method: "POST",
-    headers: {
-      Authorization: `Bearer ${apiToken}`,
-      "Content-Type": "application/json",
-    },
-    body: JSON.stringify({
-      prompt,
-      steps: 4,
-    }),
+function createImageForm(params: {
+  prompt: string;
+  dimensions: ImageDimensions;
+  inputImages: Array<{ buffer: Buffer; filename: string; mimeType: string }>;
+  guidance?: number;
+  seed?: number;
+}): FormData {
+  const form = new FormData();
+  form.append("prompt", params.prompt);
+  form.append("width", String(params.dimensions.width));
+  form.append("height", String(params.dimensions.height));
+  if (typeof params.guidance === "number") {
+    form.append("guidance", String(params.guidance));
+  }
+  if (typeof params.seed === "number") {
+    form.append("seed", String(params.seed));
+  }
+  params.inputImages.forEach((image, index) => {
+    if (index > 3) return; // model supports up to 4 reference images
+    const blob = new Blob([new Uint8Array(image.buffer)], {
+      type: image.mimeType || "image/png",
+    });
+    form.append(`input_image_${index}`, blob, image.filename);
   });
+  return form;
+}
 
+async function parseCloudflareImageResponse(
+  response: Response,
+  operation: CloudflareImageOperation
+): Promise<Buffer> {
   const contentType = response.headers.get("content-type") || "";
 
   if (!response.ok) {
     const errText = await response.text();
-    const err = new Error(
-      `Cloudflare Workers AI error (${response.status}): ${errText}`
-    ) as Error & { status?: number; nonRetryable?: boolean };
-    err.status = response.status;
-    err.nonRetryable = isQuotaOrAuthError(response.status, errText);
-    throw err;
+    throw makeCloudflareError(
+      `Cloudflare Workers AI error (${response.status}): ${errText}`,
+      response.status,
+      operation
+    );
   }
 
-  // Some Cloudflare models (like FLUX.1 Schnell) return JSON { result: { image: "<base64>" } }
   if (contentType.includes("application/json")) {
     const data = await response.json();
-    if (!data?.success || !data?.result?.image) {
-      throw new Error(
+    if (data?.success === false || !data?.result) {
+      throw makeCloudflareError(
         data?.errors?.[0]?.message ||
-        "Cloudflare Workers AI returned invalid JSON image payload."
+          "Cloudflare Workers AI returned an invalid image payload.",
+        response.status,
+        operation
       );
     }
-    return {
-      base64: data.result.image,
-      mimeType: "image/jpeg",
-    };
+    const base64: string | undefined =
+      typeof data.result === "string"
+        ? data.result
+        : data.result.image || data.result.images?.[0];
+    if (!base64) {
+      throw makeCloudflareError(
+        "Cloudflare Workers AI returned no image data.",
+        response.status,
+        operation
+      );
+    }
+    return Buffer.from(base64, "base64");
   }
 
-  // Other models (like SDXL) return raw PNG/JPEG binary bytes
   const buffer = Buffer.from(await response.arrayBuffer());
   if (buffer.length === 0) {
-    throw new Error("Cloudflare Workers AI returned an empty image buffer.");
+    throw makeCloudflareError(
+      "Cloudflare Workers AI returned an empty image buffer.",
+      response.status,
+      operation
+    );
   }
+  return buffer;
+}
 
-  return {
-    base64: buffer.toString("base64"),
-    mimeType: contentType.startsWith("image/") ? contentType : "image/png",
-  };
+export async function runCloudflareImageModel(params: {
+  prompt: string;
+  model?: string;
+  dimensions: ImageDimensions;
+  inputImages?: Array<{ buffer: Buffer; filename: string; mimeType: string }>;
+  operation: CloudflareImageOperation;
+  guidance?: number;
+  seed?: number;
+}): Promise<Buffer> {
+  const model = params.model || DEFAULT_IMAGE_MODEL;
+  const endpoint = getCloudflareEndpoint(model);
+  const form = createImageForm({
+    prompt: params.prompt,
+    dimensions: params.dimensions,
+    inputImages: params.inputImages ?? [],
+    guidance: params.guidance,
+    seed: params.seed,
+  });
+
+  const response = await fetch(endpoint, {
+    method: "POST",
+    headers: {
+      Authorization: `Bearer ${process.env.CLOUDFLARE_API_TOKEN}`,
+      // Do not set Content-Type manually; fetch sets the multipart boundary.
+    },
+    body: form,
+  });
+
+  return parseCloudflareImageResponse(response, params.operation);
+}
+
+async function uploadGeneratedImage(
+  buffer: Buffer,
+  title?: string
+): Promise<{ imageUrl: string; cloudinaryPublicId: string }> {
+  if (title) {
+    const composed = await overlayHeadlineOnImage({
+      backgroundBuffer: buffer,
+      title,
+    });
+    return uploadPostImageToCloudinary(composed.buffer);
+  }
+  return uploadPostImageToCloudinary(buffer);
 }
 
 export async function generateDailyImageWithBackoff(params: {
   prompt: string;
   model: string;
+  title: string;
+  dimensions?: ImageDimensions;
   maxRetries?: number;
 }): Promise<{ imageUrl: string; cloudinaryPublicId: string }> {
   const maxRetries = params.maxRetries ?? 2;
+  const dimensions = normalizeDimensions(
+    params.dimensions?.width,
+    params.dimensions?.height
+  );
   let lastError: unknown;
 
   for (let attempt = 0; attempt <= maxRetries; attempt++) {
     try {
-      const { base64, mimeType } = await callCloudflareWorkersAI(
-        params.prompt,
-        params.model
-      );
-      return await uploadPostImageToCloudinary(base64, mimeType);
+      const buffer = await runCloudflareImageModel({
+        prompt: params.prompt,
+        model: params.model,
+        dimensions,
+        operation: "generate",
+      });
+      return await uploadGeneratedImage(buffer, params.title);
     } catch (err) {
       lastError = err;
       const nonRetryable =
@@ -136,3 +286,43 @@ export async function generateDailyImageWithBackoff(params: {
     ? lastError
     : new Error("Cloudflare image generation failed.");
 }
+
+export async function generateStandaloneImage(params: {
+  prompt: string;
+  model?: string;
+  dimensions?: ImageDimensions;
+}): Promise<{ buffer: Buffer; dimensions: ImageDimensions }> {
+  const dimensions = normalizeDimensions(
+    params.dimensions?.width,
+    params.dimensions?.height
+  );
+  const buffer = await runCloudflareImageModel({
+    prompt: params.prompt,
+    model: params.model,
+    dimensions,
+    operation: "generate",
+  });
+  return { buffer, dimensions };
+}
+
+export async function editStandaloneImage(params: {
+  prompt: string;
+  inputImages: Array<{ buffer: Buffer; filename: string; mimeType: string }>;
+  model?: string;
+  dimensions?: ImageDimensions;
+  preserveOriginal?: boolean;
+}): Promise<{ buffer: Buffer; dimensions: ImageDimensions }> {
+  const dimensions = normalizeDimensions(
+    params.dimensions?.width,
+    params.dimensions?.height
+  );
+  const buffer = await runCloudflareImageModel({
+    prompt: buildImageEditPrompt(params.prompt, params.preserveOriginal),
+    model: params.model,
+    dimensions,
+    inputImages: params.inputImages,
+    operation: "edit",
+  });
+  return { buffer, dimensions };
+}
+

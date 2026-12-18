@@ -7,3 +7,6 @@ export { AutomationJob } from "./AutomationJob";
 export { ActivityLog } from "./ActivityLog";
 export { AISettings } from "./AISettings";
 export { DailyImageGeneration } from "./DailyImageGeneration";
+export { ImageAsset } from "./ImageAsset";
+export { ImageUsage } from "./ImageUsage";
+export { GeminiQuotaState } from "./GeminiQuotaState";

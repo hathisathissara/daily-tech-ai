@@ -7,6 +7,11 @@ import {
   generateTechPostWithGemini,
   regeneratePostCaption,
 } from "@/lib/gemini";
+import {
+  GeminiQuotaError,
+  isGeminiQuotaError,
+  sanitizeGeminiErrorText,
+} from "@/lib/gemini-quota";
 
 const regenSchema = z.object({
   mode: z.enum(["caption", "full"]).default("caption"),
@@ -55,8 +60,16 @@ export async function POST(
     if (error instanceof Error && error.message === "UNAUTHORIZED") {
       return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
     }
-    const message =
-      error instanceof Error ? error.message : "Regeneration failed.";
-    return NextResponse.json({ error: message }, { status: 500 });
+    const quotaExceeded =
+      error instanceof GeminiQuotaError || isGeminiQuotaError(error);
+    const message = quotaExceeded
+      ? "Gemini quota exceeded. Please retry after the quota resets."
+      : sanitizeGeminiErrorText(
+          error instanceof Error ? error.message : "Regeneration failed."
+        );
+    return NextResponse.json(
+      { error: message },
+      { status: quotaExceeded ? 429 : 500 }
+    );
   }
 }

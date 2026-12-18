@@ -1,21 +1,17 @@
 import { connectDB } from "./mongodb";
 import { DailyImageGeneration } from "@/models/DailyImageGeneration";
+import { ImageAsset } from "@/models/ImageAsset";
 import { Post } from "@/models/Post";
 import { getAISettings } from "./gemini";
+import { recordImageUsage } from "./image-usage";
 import {
     buildCloudflareTechPrompt,
     generateDailyImageWithBackoff,
 } from "./image-generator";
 import { logActivity } from "./activity";
+import { getColomboDateKey } from "./colombo-time";
 
-export function getColomboDateKey(date = new Date()): string {
-    return new Intl.DateTimeFormat("en-CA", {
-        timeZone: "Asia/Colombo",
-        year: "numeric",
-        month: "2-digit",
-        day: "2-digit",
-    }).format(date);
-}
+export { getColomboDateKey };
 
 const STALE_LOCK_MS = 5 * 60 * 1000; // 5 minutes
 
@@ -69,7 +65,12 @@ export async function ensureSingleDailyImageForPost(
     const modelName =
         process.env.CLOUDFLARE_IMAGE_MODEL ||
         settings.imageModel ||
-        "@cf/black-forest-labs/flux-1-schnell";
+        "@cf/black-forest-labs/flux-2-klein-4b";
+
+    const generationDimensions = {
+        width: settings.imageWidth || 1080,
+        height: settings.imageHeight || 1350,
+    };
 
     // 3. Acquire atomic lock
     let lockDoc = null;
@@ -127,11 +128,28 @@ export async function ensureSingleDailyImageForPost(
         }
     }
 
-    // 4. Generate exactly ONE image via Cloudflare Workers AI & upload to Cloudinary
+    // 4. Generate exactly ONE background image via Cloudflare Workers AI (no text),
+    //    then composite the exact Gemini-generated title with Sharp+SVG and upload.
+    const title = (post.title || "").trim();
+    if (!title) {
+        const message = `Post "${post._id.toString()}" is missing a title; cannot compose headline image.`;
+        lockDoc.status = "failed";
+        lockDoc.errorMessage = message;
+        await lockDoc.save();
+        await logActivity({
+            action: "IMAGE_COMPOSITION_FAILED",
+            description: message,
+            status: "error",
+            metadata: { dateKey, postId: post._id.toString(), modelName },
+        });
+        throw new Error(message);
+    }
+
     const fullPrompt = buildCloudflareTechPrompt(
         post.imagePrompt || `Modern futuristic visualization of ${post.topic}`,
         settings.imageStyle,
-        post.title
+        title,
+        generationDimensions
     );
 
     let uploaded: { imageUrl: string; cloudinaryPublicId: string };
@@ -139,18 +157,26 @@ export async function ensureSingleDailyImageForPost(
         uploaded = await generateDailyImageWithBackoff({
             prompt: fullPrompt,
             model: modelName,
+            title,
+            dimensions: generationDimensions,
             maxRetries: 2,
         });
     } catch (err) {
         const message =
-            err instanceof Error ? err.message : "Cloudflare image generation failed.";
+            err instanceof Error ? err.message : "Daily image generation failed.";
+
+        await recordImageUsage({
+            operation: "generate",
+            success: false,
+            error: err,
+        }).catch(() => undefined);
 
         lockDoc.status = "failed";
         lockDoc.errorMessage = message;
         await lockDoc.save();
 
         await logActivity({
-            action: "CLOUDFLARE_IMAGE_FAILED",
+            action: "DAILY_IMAGE_FAILED",
             description: `Daily image generation failed (${dateKey}): ${message}`,
             status: "error",
             metadata: { dateKey, postId: post._id.toString(), modelName },
@@ -167,6 +193,26 @@ export async function ensureSingleDailyImageForPost(
     lockDoc.errorMessage = "";
     await lockDoc.save();
 
+    await recordImageUsage({ operation: "generate", success: true });
+
+    await ImageAsset.create({
+        kind: "generated",
+        status: "completed",
+        sourceType: "post",
+        postId: post._id,
+        parentAssetId: null,
+        prompt: fullPrompt,
+        negativePrompt:
+            "text, letters, words, numbers, typography, captions, labels, watermarks, logos, brand marks",
+        modelName,
+        imageUrl: uploaded.imageUrl,
+        cloudinaryPublicId: uploaded.cloudinaryPublicId,
+        mimeType: "image/jpeg",
+        width: generationDimensions.width,
+        height: generationDimensions.height,
+        createdBy: "system",
+    });
+
     post.imageUrl = uploaded.imageUrl;
     post.cloudinaryPublicId = uploaded.cloudinaryPublicId;
     post.imagePrompt = fullPrompt;
@@ -174,13 +220,14 @@ export async function ensureSingleDailyImageForPost(
     await post.save();
 
     await logActivity({
-        action: "CLOUDFLARE_IMAGE_GENERATED",
-        description: `Generated daily 4:5 image (${dateKey}) via ${modelName}`,
+        action: "DAILY_IMAGE_GENERATED",
+        description: `Generated daily 4:5 background via ${modelName} and composited exact title`,
         status: "success",
         metadata: {
             dateKey,
             postId: post._id.toString(),
             publicId: uploaded.cloudinaryPublicId,
+            titleComposited: true,
         },
     });
 
@@ -190,3 +237,6 @@ export async function ensureSingleDailyImageForPost(
         post,
     };
 }
+
+
+

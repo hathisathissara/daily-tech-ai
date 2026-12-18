@@ -25,7 +25,12 @@ export async function PATCH(
       return NextResponse.json({ error: "Invalid update payload." }, { status: 400 });
     }
 
-    const topic = await Topic.findByIdAndUpdate(id, parsed.data, {
+    const updatePayload: Record<string, unknown> = { ...parsed.data };
+    if (parsed.data.status === "available") {
+      updatePayload.usedAt = null;
+    }
+
+    const topic = await Topic.findByIdAndUpdate(id, updatePayload, {
       returnDocument: "after",
     });
     if (!topic) {

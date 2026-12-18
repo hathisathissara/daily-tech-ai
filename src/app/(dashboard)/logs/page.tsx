@@ -175,6 +175,21 @@ export default function ActivityLogsPage() {
                       <p className="line-clamp-2 text-xs leading-relaxed text-ink-3">
                         {log.description}
                       </p>
+                      {(Boolean(log.metadata?.category) ||
+                        Boolean(log.metadata?.topic)) && (
+                        <div className="flex flex-wrap items-center gap-1.5 pt-0.5">
+                          {typeof log.metadata?.category === "string" && (
+                            <span className="rounded-md bg-surface-2 px-2 py-0.5 text-[10px] font-medium text-ink-2 ring-1 ring-line">
+                              {log.metadata.category}
+                            </span>
+                          )}
+                          {typeof log.metadata?.topic === "string" && (
+                            <span className="rounded-md bg-surface-2 px-2 py-0.5 text-[10px] text-ink-3 ring-1 ring-line">
+                              Topic: {log.metadata.topic}
+                            </span>
+                          )}
+                        </div>
+                      )}
                     </div>
                     <span className="shrink-0 text-[11px] text-ink-3">
                       {new Date(log.createdAt).toLocaleString("en-US", {
