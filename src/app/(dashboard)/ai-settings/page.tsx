@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { Save, SlidersHorizontal } from "lucide-react";
+import { Save, SlidersHorizontal, Zap } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
@@ -26,6 +26,14 @@ export default function AISettingsPage() {
   const { success, error: toastError } = useToast();
   const [loading, setLoading] = useState(true);
   const [geminiConfigured, setGeminiConfigured] = useState(false);
+  const [geminiQuotaStatus, setGeminiQuotaStatus] = useState<
+    "ok" | "limited" | "exceeded"
+  >("ok");
+  const [testing, setTesting] = useState(false);
+  const [testResult, setTestResult] = useState<{
+    ok: boolean;
+    message: string;
+  } | null>(null);
   const [textModel, setTextModel] = useState("gemini-3.5-flash-lite");
   const [imageModel, setImageModel] = useState(
     "@cf/black-forest-labs/flux-2-klein-4b"
@@ -45,6 +53,9 @@ export default function AISettingsPage() {
       .then((data) => {
         if (!data) throw new Error("Fetch failed");
         setGeminiConfigured(Boolean(data.geminiConfigured));
+        if (data.geminiQuota?.status) {
+          setGeminiQuotaStatus(data.geminiQuota.status);
+        }
         if (data.settings) {
           setTextModel(data.settings.textModel);
           setImageModel(data.settings.imageModel);
@@ -61,6 +72,31 @@ export default function AISettingsPage() {
       .finally(() => setLoading(false));
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+
+  const handleTestConnection = async () => {
+    setTesting(true);
+    setTestResult(null);
+    try {
+      const res = await fetch("/api/ai-settings/test", { method: "POST" });
+      const data = await res.json();
+      if (!res.ok || !data.ok) {
+        const msg = data.error || "Gemini connection test failed.";
+        setTestResult({ ok: false, message: msg });
+        toastError("Gemini connection failed", msg);
+      } else {
+        const msg = data.message || "Connected to Gemini.";
+        setTestResult({ ok: true, message: msg });
+        setGeminiQuotaStatus("ok");
+        success("Gemini connected", msg);
+      }
+    } catch {
+      const msg = "Network error while testing Gemini connection.";
+      setTestResult({ ok: false, message: msg });
+      toastError("Connection test failed", msg);
+    } finally {
+      setTesting(false);
+    }
+  };
 
   const handleSave = async (event: React.FormEvent) => {
     event.preventDefault();
@@ -107,7 +143,13 @@ export default function AISettingsPage() {
             <Skeleton className="h-5 w-24 rounded-full" />
           ) : (
             <StatusBadge
-              status={geminiConfigured ? "Operational" : "Not Configured"}
+              status={
+                !geminiConfigured
+                  ? "Not Configured"
+                  : geminiQuotaStatus === "exceeded"
+                    ? "Quota Exceeded"
+                    : "Operational"
+              }
             />
           )}
         </CardHeader>
@@ -235,7 +277,32 @@ export default function AISettingsPage() {
                 />
               </div>
 
-              <div className="flex justify-end border-t border-line/70 pt-4">
+              {testResult && (
+                <p
+                  className={`rounded-lg px-3 py-2 text-xs ring-1 ${
+                    testResult.ok
+                      ? "bg-success/10 text-success ring-success/25"
+                      : "bg-danger/10 text-danger ring-danger/25"
+                  }`}
+                >
+                  {testResult.message}
+                </p>
+              )}
+
+              <div className="flex flex-wrap items-center justify-between gap-2 border-t border-line/70 pt-4">
+                <Button
+                  type="button"
+                  variant="outline"
+                  disabled={testing || !geminiConfigured}
+                  onClick={handleTestConnection}
+                >
+                  {testing ? (
+                    <span className="size-3.5 animate-spin rounded-full border-2 border-ink/30 border-t-ink" />
+                  ) : (
+                    <Zap className="size-4" />
+                  )}
+                  {testing ? "Testing..." : "Test Gemini connection"}
+                </Button>
                 <Button type="submit" disabled={saving}>
                   {saving ? (
                     <span className="size-3.5 animate-spin rounded-full border-2 border-canvas/30 border-t-canvas" />

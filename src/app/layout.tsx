@@ -19,6 +19,10 @@ export const metadata: Metadata = {
   title: "Daily Tech AI — Automation Console",
   description:
     "AI-powered technology research, image generation, and automated Facebook Page publishing.",
+  icons: {
+    icon: "/logo.jpg",
+    apple: "/logo.jpg",
+  },
 };
 
 export default function RootLayout({

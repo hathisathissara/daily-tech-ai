@@ -10,24 +10,16 @@ export function BrandMark({ className, iconClassName }: BrandMarkProps) {
   return (
     <span
       className={cn(
-        "relative flex shrink-0 items-center justify-center rounded-[10px] bg-gradient-to-br from-brand/25 to-bright/10 text-bright ring-1 ring-brand/30 shadow-[0_0_18px_-8px_rgba(0,212,255,0.7)]",
+        "relative inline-flex shrink-0 items-center justify-center overflow-hidden rounded-[10px] bg-canvas ring-1 ring-brand/30 shadow-[0_0_18px_-8px_rgba(0,212,255,0.7)]",
         className
       )}
     >
-      <svg
-        viewBox="0 0 24 24"
-        fill="none"
-        stroke="currentColor"
-        strokeWidth="1.6"
-        strokeLinecap="round"
-        strokeLinejoin="round"
-        className={cn("size-1/2", iconClassName)}
-        aria-hidden="true"
-      >
-        <rect x="5.5" y="5.5" width="13" height="13" rx="3" />
-        <path d="M9 9.5h6M9 12.5h6M9 15.5h3.5" />
-        <path d="M12 2v3.5M12 18.5V22M2 12h3.5M18.5 12H22" />
-      </svg>
+      {/* eslint-disable-next-line @next/next/no-img-element */}
+      <img
+        src="/logo.jpg"
+        alt="Daily Tech AI logo"
+        className={cn("size-full object-cover", iconClassName)}
+      />
     </span>
   )
 }

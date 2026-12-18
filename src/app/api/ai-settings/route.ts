@@ -1,10 +1,12 @@
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import { requireAdmin } from "@/lib/auth";
-import { getAISettings } from "@/lib/gemini";
+import { connectDB } from "@/lib/mongodb";
+import { AISettings } from "@/models/AISettings";
 import { logActivity } from "@/lib/activity";
 import { Automation } from "@/models/Automation";
 import { DEFAULT_APP_TIMEZONE } from "@/lib/colombo-time";
+import { getGeminiQuotaStatus } from "@/lib/gemini-quota";
 import {
   TOPIC_SELECTION_MODES,
   getDayKeyInTimeZone,
@@ -43,10 +45,16 @@ const settingsSchema = z.object({
 export async function GET() {
   try {
     await requireAdmin();
-    const [settings, automation] = await Promise.all([
-      getAISettings(),
+    await connectDB();
+
+    const [existingSettings, automation, geminiQuota] = await Promise.all([
+      AISettings.findOne().lean(),
       Automation.findOne().select("timezone").lean(),
+      getGeminiQuotaStatus(),
     ]);
+
+    const settings =
+      existingSettings || (await AISettings.create({})).toObject();
 
     const normalizedSchedule = normalizeWeeklySchedule(settings.weeklySchedule);
     const topicMode = settings.topicMode === "random" ? "random" : "weekly";
@@ -55,11 +63,12 @@ export async function GET() {
 
     return NextResponse.json({
       settings: {
-        ...settings.toObject(),
+        ...settings,
         topicMode,
         weeklySchedule: normalizedSchedule,
       },
       geminiConfigured: Boolean(process.env.GEMINI_API_KEY),
+      geminiQuota,
       scheduleContext: {
         timezone,
         currentDay,
@@ -88,7 +97,11 @@ export async function PATCH(request: NextRequest) {
       );
     }
 
-    const settings = await getAISettings();
+    await connectDB();
+    let settings = await AISettings.findOne();
+    if (!settings) {
+      settings = await AISettings.create({});
+    }
     const { weeklySchedule, ...rest } = parsed.data;
     Object.assign(settings, rest);
 

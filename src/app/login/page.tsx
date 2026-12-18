@@ -107,8 +107,8 @@ export default function LoginPage() {
             aria-hidden="true"
           />
           <div className="relative">
-            <BrandMark className="size-10" />
-            <p className="mt-6 font-heading text-2xl font-semibold tracking-tight text-ink">
+            <BrandMark className="size-16 rounded-xl" />
+            <p className="mt-5 font-heading text-2xl font-semibold tracking-tight text-ink">
               Daily Tech AI
             </p>
             <p className="mt-2 max-w-xs text-sm leading-relaxed text-ink-3">
@@ -141,7 +141,15 @@ export default function LoginPage() {
         <section className="bg-surface/70 p-6 sm:p-10">
           <div className="mx-auto w-full max-w-sm">
             <div className="lg:hidden">
-              <BrandMark className="size-9" />
+              <div className="flex items-center gap-3">
+                <BrandMark className="size-12 rounded-xl" />
+                <div className="min-w-0">
+                  <p className="font-heading text-lg font-semibold tracking-tight text-ink">
+                    Daily Tech AI
+                  </p>
+                  <p className="text-[11px] text-ink-3">Automation Platform</p>
+                </div>
+              </div>
             </div>
             <div className="mt-5 lg:mt-0">
               <h1 className="font-heading text-2xl font-semibold tracking-tight text-ink">
