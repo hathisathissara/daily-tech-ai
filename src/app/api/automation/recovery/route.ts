@@ -17,7 +17,9 @@ async function handleRecovery(request: NextRequest) {
     }
 
     try {
-        const result = await runRecoveryJob();
+        const result = await runRecoveryJob({
+            triggerType: cronOk ? "Scheduled" : "Manual",
+        });
         return NextResponse.json({ success: true, ...result });
     } catch (error) {
         const message =

@@ -19,6 +19,7 @@ async function handlePublish(request: NextRequest) {
     try {
         const result = await runDailyPublishingJob({
             ignoreAutomationToggle: !cronOk,
+            triggerType: cronOk ? "Scheduled" : "Manual",
         });
         return NextResponse.json({ success: true, ...result });
     } catch (error) {

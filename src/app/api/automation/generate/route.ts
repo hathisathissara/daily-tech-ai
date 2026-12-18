@@ -34,7 +34,9 @@ async function handleGenerate(request: NextRequest) {
             }
         }
 
-        const result = await runDailyContentGenerationJob();
+        const result = await runDailyContentGenerationJob({
+            triggerType: cronOk ? "Scheduled" : "Manual",
+        });
 
         // A quota error is a controlled outcome, not a crash: the cron receives
         // a clear status and will try again on the next scheduled window.

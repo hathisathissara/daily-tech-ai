@@ -207,7 +207,7 @@ export async function ensureSingleDailyImageForPost(
         modelName,
         imageUrl: uploaded.imageUrl,
         cloudinaryPublicId: uploaded.cloudinaryPublicId,
-        mimeType: "image/jpeg",
+        mimeType: "image/webp",
         width: generationDimensions.width,
         height: generationDimensions.height,
         createdBy: "system",

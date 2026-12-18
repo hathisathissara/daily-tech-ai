@@ -27,6 +27,7 @@ export interface IPost extends Document {
   idempotencyKey?: string;
   retryCount: number;
   errorMessage?: string;
+  isTest?: boolean;
   createdAt: Date;
   updatedAt: Date;
 }
@@ -67,6 +68,7 @@ const PostSchema = new Schema<IPost>(
     },
     retryCount: { type: Number, default: 0 },
     errorMessage: { type: String, default: "" },
+    isTest: { type: Boolean, default: false, index: true },
   },
   { timestamps: true }
 );

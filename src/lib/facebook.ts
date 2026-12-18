@@ -252,9 +252,9 @@ export async function publishPostToFacebook(postId: string) {
         return { post, alreadyPublished: true };
     }
 
-    if (!post.imageUrl) {
+    if (!post.imageUrl || !post.title?.trim() || !post.caption?.trim()) {
         throw new Error(
-            "Post does not have an image URL. Page Photos API requires an image."
+            "Post is incomplete (title, caption, and imageUrl are required before publishing)."
         );
     }
 
@@ -303,6 +303,7 @@ export async function publishPostToFacebook(postId: string) {
             const fbError =
                 fbData?.error?.message || "Meta Graph API failed to publish photo.";
             const fbCode = fbData?.error?.code;
+            const fbSubcode = fbData?.error?.error_subcode;
 
             // Mark token error if expired/revoked (code 190)
             if (fbCode === 190) {
@@ -310,7 +311,10 @@ export async function publishPostToFacebook(postId: string) {
                 await account.save();
             }
 
-            throw new Error(fbError);
+            const codeSuffix = fbCode
+                ? ` (Graph code ${fbCode}${fbSubcode ? `/${fbSubcode}` : ""})`
+                : "";
+            throw new Error(`${fbError}${codeSuffix}`);
         }
 
         const fbPostId: string = fbData.post_id || fbData.id;

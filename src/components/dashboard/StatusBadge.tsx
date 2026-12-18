@@ -39,6 +39,8 @@ const toneStyles: Record<string, string> = {
     "border-line bg-surface-2 text-ink-3",
   excluded:
     "border-line bg-surface-2 text-ink-3",
+  skipped:
+    "border-line bg-surface-2 text-ink-3",
   used: "border-line bg-surface-2 text-ink-2",
   error: "border-danger/20 bg-danger/10 text-danger",
   failed: "border-danger/20 bg-danger/10 text-danger",
