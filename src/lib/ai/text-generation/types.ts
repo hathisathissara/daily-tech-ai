@@ -1,35 +1,10 @@
-﻿export type TextProviderId = "gemini" | "groq" | "openrouter";
+﻿export type TextProviderId = "tokenrouter" | "openrouter";
 
-export interface GeneratedPostPayloadBase {
-  title: string;
-  topic: string;
-  category: string;
-  caption: string;
-  hashtags: string[];
-  imagePrompt: string;
-}
+export const TOKENROUTER_DEFAULT_MODEL =
+  process.env.TOKENROUTER_MODEL || "deepseek/deepseek-v4.1-flash-1214-free";
 
-export interface TextGenerationSettings {
-  primaryProvider: TextProviderId;
-  primaryModel: string;
-  fallbackProvider: TextProviderId | "none";
-  fallbackModel: string;
-  enableFallback: boolean;
-  geminiModel: string;
-}
-
-export interface TextGenerationUsage {
-  provider: TextProviderId;
-  model: string;
-  operation: "research" | "content" | "regenerate" | "test";
-  durationMs: number;
-  success: boolean;
-  statusCode?: number;
-  errorType?: string;
-  errorMessage?: string;
-  usedFallback?: boolean;
-  fallbackFrom?: TextProviderId;
-}
+export const OPENROUTER_DEFAULT_MODEL =
+  process.env.OPENROUTER_MODEL || "openrouter/free";
 
 export interface TextGenerationRequest {
   system?: string;
@@ -37,12 +12,16 @@ export interface TextGenerationRequest {
   model: string;
   temperature?: number;
   jsonMode?: boolean;
+  maxTokens?: number;
+  timeoutMs?: number;
 }
 
 export interface TextGenerationResult {
   text: string;
   provider: TextProviderId;
+  /** Actual model ID returned by the provider. */
   model: string;
+  requestedModel: string;
   durationMs: number;
   raw?: unknown;
 }
@@ -51,7 +30,17 @@ export interface TextProvider {
   id: TextProviderId;
   label: string;
   envKey: string;
-  isConfigured(): boolean;
+  isConfigured(): Promise<boolean>;
   generateText(req: TextGenerationRequest): Promise<TextGenerationResult>;
-  testConnection(model: string): Promise<{ ok: boolean; message: string; model: string }>;
+  testConnection(
+    model: string,
+    apiKeyOverride?: string
+  ): Promise<{
+    ok: boolean;
+    message: string;
+    model: string;
+    returnedModel: string;
+    requestedModel: string;
+    durationMs: number;
+  }>;
 }

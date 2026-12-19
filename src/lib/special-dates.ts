@@ -1,12 +1,16 @@
-﻿
+
 import { connectDB } from "./mongodb";
 import { SpecialDate } from "@/models/SpecialDate";
 import { SpecialDateRun } from "@/models/SpecialDateRun";
 import { Post } from "@/models/Post";
 import { ImageAsset } from "@/models/ImageAsset";
-import { getAISettings } from "./gemini";
+import { getAISettings } from "./ai-content";
 import { generateTextWithFallback } from "./ai/text-generation";
 import { TextProviderError } from "./ai/text-generation/errors";
+import {
+  OPENROUTER_DEFAULT_MODEL,
+  TOKENROUTER_DEFAULT_MODEL,
+} from "./ai/text-generation/types";
 import { normalizeGeneratedImagePrompt, MAX_IMAGE_PROMPT_CHARS } from "./image-prompt";
 import { buildCloudflareTechPrompt, generateDailyImageWithBackoff, normalizeDimensions } from "./image-generator";
 import { recordImageUsage } from "./image-usage";
@@ -73,15 +77,18 @@ function normalizeHashtags(tags: string[], maxCount: number): string[] {
 
 async function resolveProviderConfig() {
   const settings = await getAISettings();
-  const primaryProvider = (settings.primaryTextProvider || "openrouter") as "gemini"|"groq"|"openrouter";
-  const primaryModel = settings.primaryTextModel || (primaryProvider==="gemini"?settings.textModel:"") || (primaryProvider==="groq"?"openai/gpt-oss-120b":"openrouter/free");
-  const fallbackProvider = (settings.fallbackTextProvider || "none") as "gemini"|"groq"|"openrouter"|"none";
-  const fallbackModel = settings.fallbackTextModel || (fallbackProvider==="groq"?"openai/gpt-oss-120b": fallbackProvider==="openrouter"?"openrouter/free": settings.textModel || "gemini-2.0-flash");
-  return { settings, primaryProvider, primaryModel, fallbackProvider, fallbackModel, enableFallback: Boolean(settings.enableFallback && fallbackProvider !== "none") };
+  const model = (settings.primaryTextModel || settings.textModel || TOKENROUTER_DEFAULT_MODEL).trim();
+  const fallbackModel = (settings.fallbackTextModel || OPENROUTER_DEFAULT_MODEL).trim();
+  return {
+    settings,
+    model,
+    fallbackModel,
+    allowPaidModels: Boolean(settings.allowPaidModels),
+  };
 }
 
 export async function generateSpecialDatePostPayload(params: { occasionName: string; month:number; day:number; year:number; customInstructions?: string; }) {
-  const { settings, primaryProvider, primaryModel, fallbackProvider, fallbackModel, enableFallback } = await resolveProviderConfig();
+  const { settings, model, fallbackModel, allowPaidModels } = await resolveProviderConfig();
   const lengthGuide = settings.captionLength === "short" ? "60-110 words" : settings.captionLength === "long" ? "180-260 words" : "110-170 words";
   const dateLabel = new Date(Date.UTC(params.year, params.month-1, params.day)).toLocaleDateString("en-US", { month:"long", day:"numeric", year:"numeric", timeZone:"UTC" });
   const custom = (params.customInstructions || "").trim();
@@ -116,25 +123,33 @@ Return ONLY valid JSON matching this exact structure:
 }`;
 
   const gen = await generateTextWithFallback({
-    primaryProvider,
-    primaryModel,
-    fallbackProvider,
-    fallbackModel,
-    enableFallback,
     operation: "content",
+    primaryModel: model,
+    fallbackModel,
+    allowPaidModels,
     request: { prompt, jsonMode: true, temperature: 0.75 },
+    parse: (raw) => {
+      const parsed = extractJsonFromText(raw);
+      const obj = (parsed && typeof parsed === "object") ? { ...(parsed as Record<string, unknown>) } : {};
+      obj.imagePrompt = normalizeGeneratedImagePrompt(obj.imagePrompt, MAX_IMAGE_PROMPT_CHARS);
+      const validated = schema.parse(obj);
+      return {
+        ...validated,
+        hashtags: normalizeHashtags(validated.hashtags, settings.hashtagCount),
+      };
+    },
   });
-  const parsed = extractJsonFromText(gen.text);
-  const obj = (parsed && typeof parsed === "object") ? { ...(parsed as Record<string, unknown>) } : {};
-  obj.imagePrompt = normalizeGeneratedImagePrompt(obj.imagePrompt, MAX_IMAGE_PROMPT_CHARS);
-  const validated = schema.parse(obj);
   return {
-    ...validated,
-    hashtags: normalizeHashtags(validated.hashtags, settings.hashtagCount),
+    ...gen.value,
     sourceUrls: [] as string[],
     isEvergreen: true,
     provider: gen.provider,
     model: gen.model,
+    requestedModel: gen.requestedModel,
+    primaryProvider: gen.primaryProvider,
+    primaryModel: gen.primaryModel,
+    primaryFailureKind: gen.primaryFailureKind,
+    primaryFailureReason: gen.primaryFailureReason,
     usedFallback: gen.usedFallback,
     fallbackFrom: gen.fallbackFrom,
   };
@@ -288,9 +303,9 @@ export async function generateSpecialDateRun(runId: string, opts?: { force?: boo
   try {
     await tracker.startStep("topic_selection");
     await tracker.completeStep("topic_selection", "Success", { details: "Special date: " + sd.name + " (" + claimed.occurrenceDateKey + ")" });
-    await tracker.startStep("gemini_research");
-    await tracker.completeStep("gemini_research", "Skipped", { details: "Occasion-based generation (no news grounding required)." });
-    await tracker.startStep("gemini_content");
+    await tracker.startStep("topic_context");
+    await tracker.completeStep("topic_context", "Skipped", { details: "Occasion-based generation (no news grounding required)." });
+    await tracker.startStep("text_generation");
 
     let post = claimed.postId ? await Post.findById(claimed.postId) : null;
     if (!post || (opts && opts.force)) {
@@ -308,6 +323,15 @@ export async function generateSpecialDateRun(runId: string, opts?: { force?: boo
         post.imageUrl = "";
         post.cloudinaryPublicId = "";
         post.errorMessage = "";
+        post.aiProvider = payload.provider;
+        post.aiModel = payload.model;
+        post.aiRequestedModel = payload.requestedModel;
+        post.primaryProvider = payload.primaryProvider;
+        post.primaryModel = payload.primaryModel;
+        post.primaryFailureKind = payload.primaryFailureKind || "";
+        post.primaryFailureReason = payload.primaryFailureReason || "";
+        post.usedFallback = payload.usedFallback;
+        post.fallbackFrom = payload.fallbackFrom;
         await post.save();
       } else {
         post = await Post.create({
@@ -322,13 +346,46 @@ export async function generateSpecialDateRun(runId: string, opts?: { force?: boo
           scheduledAt: claimed.scheduledPublishAt,
           generatedAt: new Date(),
           idempotencyKey: "special-date-" + String(claimed._id),
+          aiProvider: payload.provider,
+          aiModel: payload.model,
+          aiRequestedModel: payload.requestedModel,
+          primaryProvider: payload.primaryProvider,
+          primaryModel: payload.primaryModel,
+          primaryFailureKind: payload.primaryFailureKind || "",
+          primaryFailureReason: payload.primaryFailureReason || "",
+          usedFallback: payload.usedFallback,
+          fallbackFrom: payload.fallbackFrom,
         });
       }
       claimed.postId = post._id;
       await claimed.save();
-      await tracker.completeStep("gemini_content", "Success", { details: post.title });
+      await tracker.setProviderContext({
+        primaryProvider: payload.primaryProvider,
+        primaryModel: payload.primaryModel,
+        aiProvider: payload.provider,
+        aiModel: payload.model,
+        aiRequestedModel: payload.requestedModel,
+        usedFallback: payload.usedFallback,
+        fallbackFrom: payload.fallbackFrom,
+        primaryFailureKind: payload.primaryFailureKind || "",
+        primaryFailureReason: payload.primaryFailureReason,
+      });
+      await tracker.completeStep("text_generation", "Success", {
+        details: `${post.title} (${payload.provider}/${payload.model})`,
+      });
     } else {
-      await tracker.completeStep("gemini_content", "Skipped", { details: "Reused existing special-date post content." });
+      await tracker.setProviderContext({
+        primaryProvider: "tokenrouter",
+        primaryModel: post.primaryModel || post.aiModel || "",
+        aiProvider: post.aiProvider || "tokenrouter",
+        aiModel: post.aiModel || "",
+        aiRequestedModel: post.aiRequestedModel || "",
+        usedFallback: Boolean(post.usedFallback),
+        fallbackFrom: post.fallbackFrom || null,
+        primaryFailureKind: post.primaryFailureKind || "",
+        primaryFailureReason: post.primaryFailureReason || "",
+      });
+      await tracker.completeStep("text_generation", "Skipped", { details: "Reused existing special-date post content." });
     }
 
     await tracker.startStep("image_generation");
@@ -354,8 +411,16 @@ export async function generateSpecialDateRun(runId: string, opts?: { force?: boo
     await logActivity({ action: "SPECIAL_DATE_GENERATED", description: "Generated special-date post for " + sd.name + " (" + claimed.occurrenceDateKey + ")", status: "success", metadata: { specialDateId: String(sd._id), runId: String(claimed._id), postId: String(post._id) } });
     return { success: true, runId: String(claimed._id), postId: String(post._id) };
   } catch (err) {
-    const classified = classifyExecutionError(err, "gemini");
-    const msg = err instanceof TextProviderError ? err.message : (err instanceof Error ? err.message : String(err));
+    const classified = classifyExecutionError(err, "tokenrouter");
+    const providerErr = err instanceof TextProviderError ? err : null;
+    const msg = providerErr ? providerErr.message : (err instanceof Error ? err.message : String(err));
+    await tracker
+      .setProviderContext({
+        primaryProvider: "tokenrouter",
+        primaryFailureKind: providerErr?.primaryFailureKind || providerErr?.kind || "",
+        primaryFailureReason: providerErr?.primaryFailureReason || (providerErr ? providerErr.message : msg),
+      })
+      .catch(() => undefined);
     claimed.generationStatus = "failed";
     claimed.generationError = msg.slice(0, 1000);
     await claimed.save().catch(() => undefined);
@@ -480,3 +545,4 @@ export async function processDueSpecialDatePublications(opts?: { triggerType?: "
   }
   return { checked: runs.length, published, errors };
 }
+

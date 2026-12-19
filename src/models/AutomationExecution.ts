@@ -19,14 +19,15 @@ export type ExecutionJobType =
   | "special_date_publish";
 
 export type ExecutionErrorProvider =
-  | "gemini"
-  | "groq"
+  | "tokenrouter"
   | "openrouter"
   | "cloudflare"
   | "cloudinary"
   | "facebook"
   | "database"
   | "system";
+
+export type ExecutionTextProvider = "tokenrouter" | "openrouter";
 
 export interface IExecutionStep {
   name: string;
@@ -51,12 +52,15 @@ export interface IAutomationExecution extends Document {
   selectedCategory?: string;
   topicSelectionMode?: "weekly" | "random";
   selectionDay?: string;
-  primaryProvider?: "gemini" | "groq" | "openrouter";
+  primaryProvider?: ExecutionTextProvider;
   primaryModel?: string;
-  aiProvider?: "gemini" | "groq" | "openrouter";
+  aiProvider?: ExecutionTextProvider;
   aiModel?: string;
+  aiRequestedModel?: string;
   usedFallback?: boolean;
-  fallbackFrom?: "gemini" | "groq" | "openrouter" | null;
+  fallbackFrom?: "tokenrouter" | null;
+  primaryFailureKind?: string;
+  primaryFailureReason?: string;
   postId?: mongoose.Types.ObjectId | null;
   steps: IExecutionStep[];
   startedAt: Date;
@@ -95,7 +99,15 @@ const AutomationExecutionSchema = new Schema<IAutomationExecution>(
     executionId: { type: String, required: true, unique: true, index: true },
     jobType: {
       type: String,
-      enum: ["generate", "publish", "recovery", "test_run", "publish_test", "special_date_generate", "special_date_publish"],
+      enum: [
+        "generate",
+        "publish",
+        "recovery",
+        "test_run",
+        "publish_test",
+        "special_date_generate",
+        "special_date_publish",
+      ],
       required: true,
       index: true,
     },
@@ -123,20 +135,23 @@ const AutomationExecutionSchema = new Schema<IAutomationExecution>(
     selectionDay: { type: String, default: "" },
     primaryProvider: {
       type: String,
-      enum: ["gemini", "groq", "openrouter"],
+      enum: ["tokenrouter", "openrouter"],
     },
     primaryModel: { type: String, default: "" },
     aiProvider: {
       type: String,
-      enum: ["gemini", "groq", "openrouter"],
+      enum: ["tokenrouter", "openrouter"],
     },
     aiModel: { type: String, default: "" },
+    aiRequestedModel: { type: String, default: "" },
     usedFallback: { type: Boolean, default: false },
     fallbackFrom: {
       type: String,
-      enum: ["gemini", "groq", "openrouter"],
+      enum: ["tokenrouter", null],
       default: null,
     },
+    primaryFailureKind: { type: String, default: "" },
+    primaryFailureReason: { type: String, default: "" },
     postId: {
       type: Schema.Types.ObjectId,
       ref: "Post",
@@ -149,7 +164,15 @@ const AutomationExecutionSchema = new Schema<IAutomationExecution>(
     durationMs: { type: Number, default: null },
     errorProvider: {
       type: String,
-      enum: ["gemini", "groq", "openrouter", "cloudflare", "cloudinary", "facebook", "database", "system"],
+      enum: [
+        "tokenrouter",
+        "openrouter",
+        "cloudflare",
+        "cloudinary",
+        "facebook",
+        "database",
+        "system",
+      ],
       default: null,
     },
     errorMessage: { type: String, default: "" },

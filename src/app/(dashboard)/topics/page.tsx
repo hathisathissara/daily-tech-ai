@@ -332,7 +332,7 @@ export default function TopicsPage() {
                     </div>
                     <p className="mt-1 text-[11px] leading-relaxed text-ink-3">
                       Assign a dedicated category to each day (Monday–Sunday).
-                      Gemini generates a fresh post for that day&apos;s category.
+                      The AI generates a fresh post for that day&apos;s category.
                     </p>
                   </div>
                 </button>
@@ -691,3 +691,4 @@ export default function TopicsPage() {
     </div>
   );
 }
+

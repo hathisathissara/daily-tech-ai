@@ -2,7 +2,7 @@ import { connectDB } from "./mongodb";
 import { DailyImageGeneration } from "@/models/DailyImageGeneration";
 import { ImageAsset } from "@/models/ImageAsset";
 import { Post } from "@/models/Post";
-import { getAISettings } from "./gemini";
+import { getAISettings } from "./ai-content";
 import { recordImageUsage } from "./image-usage";
 import {
     buildCloudflareTechPrompt,
@@ -129,7 +129,7 @@ export async function ensureSingleDailyImageForPost(
     }
 
     // 4. Generate exactly ONE background image via Cloudflare Workers AI (no text),
-    //    then composite the exact Gemini-generated title with Sharp+SVG and upload.
+    //    then composite the exact generated title with Sharp+SVG and upload.
     const title = (post.title || "").trim();
     if (!title) {
         const message = `Post "${post._id.toString()}" is missing a title; cannot compose headline image.`;
@@ -237,6 +237,9 @@ export async function ensureSingleDailyImageForPost(
         post,
     };
 }
+
+
+
 
 
 

@@ -131,7 +131,7 @@ export async function resolveTopicForGeneration(options?: {
         }
 
         // No queued topics at all: pick an active category (avoiding the most
-        // recent post's category when alternatives exist) and let Gemini
+        // recent post's category when alternatives exist) and let the AI
         // research a genuinely fresh topic.
         let categoryPool = settings.activeCategories;
         if (categoryPool.length > 1) {
@@ -166,3 +166,4 @@ export async function resolveTopicForGeneration(options?: {
         dateKey,
     };
 }
+

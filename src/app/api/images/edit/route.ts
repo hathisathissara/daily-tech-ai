@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import { requireAdmin } from "@/lib/auth";
 import { connectDB } from "@/lib/mongodb";
-import { getAISettings } from "@/lib/gemini";
+import { getAISettings } from "@/lib/ai-content";
 import {
   editStandaloneImage,
   type CloudflareImageError,
@@ -263,3 +263,4 @@ export async function POST(request: NextRequest) {
     );
   }
 }
+

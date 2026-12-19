@@ -1,7 +1,18 @@
-﻿export type ProviderModelInfo = {
+﻿import { TOKENROUTER_BASE_URL } from "./providers/tokenrouter";
+import { OPENROUTER_BASE_URL } from "./providers/openrouter";
+import {
+  OPENROUTER_DEFAULT_MODEL,
+  TOKENROUTER_DEFAULT_MODEL,
+  type TextProviderId,
+} from "./text-generation/types";
+import { resolveProviderKey } from "./provider-keys";
+import { fetchWithTimeout } from "./providers/http";
+import { redactSecrets } from "./text-generation/errors";
+
+export type ProviderModelInfo = {
   id: string;
   label: string;
-  provider: "gemini" | "groq" | "openrouter";
+  provider: TextProviderId;
   contextLength?: number | null;
   pricingPrompt?: number | null;
   pricingCompletion?: number | null;
@@ -10,86 +21,277 @@
   note?: string;
 };
 
-function num(v: unknown): number | null {
-  const n = typeof v === "string" ? Number(v) : typeof v === "number" ? v : NaN;
-  return Number.isFinite(n) ? n : null;
+function safeError(error: unknown): string {
+  return redactSecrets(error instanceof Error ? error.message : String(error))
+    .slice(0, 300);
 }
 
-export async function listGroqModels(): Promise<ProviderModelInfo[]> {
-  const apiKey = process.env.GROQ_API_KEY;
-  if (!apiKey) return [];
-  const res = await fetch("https://api.groq.com/openai/v1/models", {
-    headers: { Authorization: `Bearer ${apiKey}` },
-    cache: "no-store",
-  });
-  const text = await res.text();
-  if (!res.ok) throw new Error(`Groq models API failed (${res.status}): ${text.slice(0, 200)}`);
-  const data = JSON.parse(text) as { data?: Array<{ id: string; active?: boolean; context_window?: number; owned_by?: string }> };
-  return (data.data || [])
-    .filter((m) => m && typeof m.id === "string")
-    .map((m) => ({
-      id: m.id,
-      label: m.id,
-      provider: "groq" as const,
-      contextLength: typeof m.context_window === "number" ? m.context_window : null,
-      isFree: false, // Groq API access/pricing depends on account plan; do not mark as free.
-      available: m.active !== false,
-      note: m.owned_by ? `owned by ${m.owned_by}` : undefined,
-    }))
-    .sort((a, b) => a.id.localeCompare(b.id));
+function isFreeTokenRouterModel(id: string): boolean {
+  const lower = id.toLowerCase();
+  return (
+    lower === TOKENROUTER_DEFAULT_MODEL.toLowerCase() ||
+    lower.endsWith("-free") ||
+    lower.endsWith(":free") ||
+    lower.endsWith("/free") ||
+    /(?:^|[-/:_])free(?:$|[-/:_.])/.test(lower)
+  );
+}
+
+function isFreeOpenRouterModel(
+  id: string,
+  pricingPrompt?: number | null,
+  pricingCompletion?: number | null
+): boolean {
+  const lower = id.toLowerCase();
+  if (lower === OPENROUTER_DEFAULT_MODEL.toLowerCase()) return true;
+  if (lower === "openrouter/free") return true;
+  if (
+    typeof pricingPrompt === "number" &&
+    typeof pricingCompletion === "number" &&
+    pricingPrompt === 0 &&
+    pricingCompletion === 0
+  ) {
+    return true;
+  }
+  return (
+    lower.endsWith(":free") ||
+    lower.endsWith("/free") ||
+    /(?:^|[-/:_])free(?:$|[-/:_.])/.test(lower)
+  );
+}
+
+function fallbackTokenRouterModels(note: string): ProviderModelInfo[] {
+  return [
+    {
+      id: TOKENROUTER_DEFAULT_MODEL,
+      label: `${TOKENROUTER_DEFAULT_MODEL} (default)`,
+      provider: "tokenrouter",
+      isFree: true,
+      available: true,
+      note,
+    },
+  ];
+}
+
+function fallbackOpenRouterModels(note: string): ProviderModelInfo[] {
+  return [
+    {
+      id: OPENROUTER_DEFAULT_MODEL,
+      label: `${OPENROUTER_DEFAULT_MODEL} (default)`,
+      provider: "openrouter",
+      isFree: true,
+      available: true,
+      note,
+    },
+  ];
+}
+
+async function fetchTokenRouterModels(): Promise<ProviderModelInfo[]> {
+  const resolved = await resolveProviderKey("tokenrouter");
+  const apiKey = resolved.apiKey;
+  if (!apiKey) {
+    throw new Error(
+      resolved.error ||
+        "TOKENROUTER_API_KEY is not configured; showing configured default model only."
+    );
+  }
+
+  let res: Response;
+  try {
+    res = await fetchWithTimeout(
+      `${TOKENROUTER_BASE_URL}/models`,
+      {
+        headers: { Authorization: `Bearer ${apiKey}` },
+        cache: "no-store",
+      },
+      15_000
+    );
+  } catch (error) {
+    throw new Error(
+      `Could not reach TokenRouter models endpoint: ${safeError(error)}`
+    );
+  }
+
+  if (!res.ok) {
+    const body = await res.text().catch(() => "");
+    throw new Error(
+      `TokenRouter models request failed (${res.status}): ${safeError(body)}`
+    );
+  }
+
+  const data = (await res.json()) as {
+    data?: Array<Record<string, unknown>>;
+    models?: Array<Record<string, unknown>>;
+  };
+  const list = Array.isArray(data.data)
+    ? data.data
+    : Array.isArray(data.models)
+    ? data.models
+    : [];
+
+  const models: ProviderModelInfo[] = [];
+  for (const m of list) {
+    const id = String(m.id || "").trim();
+    if (!id) continue;
+    const contextLength =
+      typeof m.context_length === "number"
+        ? m.context_length
+        : typeof m.context_window === "number"
+        ? m.context_window
+        : null;
+    models.push({
+      id,
+      label: id,
+      provider: "tokenrouter",
+      contextLength,
+      isFree: isFreeTokenRouterModel(id),
+      available: true,
+    });
+  }
+
+  const seen = new Set(models.map((m) => m.id.toLowerCase()));
+  if (!seen.has(TOKENROUTER_DEFAULT_MODEL.toLowerCase())) {
+    models.unshift({
+      id: TOKENROUTER_DEFAULT_MODEL,
+      label: `${TOKENROUTER_DEFAULT_MODEL} (default)`,
+      provider: "tokenrouter",
+      isFree: true,
+      available: true,
+      note: "Configured default model",
+    });
+  }
+  return models;
+}
+
+async function fetchOpenRouterModels(): Promise<ProviderModelInfo[]> {
+  const resolved = await resolveProviderKey("openrouter");
+  const apiKey = resolved.apiKey;
+  const headers: Record<string, string> = {};
+  if (apiKey) headers.Authorization = `Bearer ${apiKey}`;
+
+  let res: Response;
+  try {
+    res = await fetchWithTimeout(
+      `${OPENROUTER_BASE_URL}/models`,
+      { headers, cache: "no-store" },
+      15_000
+    );
+  } catch (error) {
+    throw new Error(
+      `Could not reach OpenRouter models endpoint: ${safeError(error)}`
+    );
+  }
+
+  if (!res.ok) {
+    const body = await res.text().catch(() => "");
+    throw new Error(
+      `OpenRouter models request failed (${res.status}): ${safeError(body)}`
+    );
+  }
+
+  const data = (await res.json()) as {
+    data?: Array<Record<string, unknown>>;
+  };
+  const list = Array.isArray(data.data) ? data.data : [];
+
+  const models: ProviderModelInfo[] = [];
+  for (const m of list) {
+    const id = String(m.id || "").trim();
+    if (!id) continue;
+    const pricing =
+      m.pricing && typeof m.pricing === "object"
+        ? (m.pricing as Record<string, unknown>)
+        : null;
+    const pricingPrompt =
+      pricing && pricing.prompt !== undefined && pricing.prompt !== null
+        ? Number(pricing.prompt)
+        : null;
+    const pricingCompletion =
+      pricing && pricing.completion !== undefined && pricing.completion !== null
+        ? Number(pricing.completion)
+        : null;
+    const contextLength =
+      typeof m.context_length === "number" ? m.context_length : null;
+    models.push({
+      id,
+      label: id,
+      provider: "openrouter",
+      contextLength,
+      pricingPrompt:
+        pricingPrompt !== null && Number.isFinite(pricingPrompt)
+          ? pricingPrompt
+          : null,
+      pricingCompletion:
+        pricingCompletion !== null && Number.isFinite(pricingCompletion)
+          ? pricingCompletion
+          : null,
+      isFree: isFreeOpenRouterModel(
+        id,
+        Number.isFinite(pricingPrompt as number) ? pricingPrompt : null,
+        Number.isFinite(pricingCompletion as number) ? pricingCompletion : null
+      ),
+      available: true,
+    });
+  }
+
+  const seen = new Set(models.map((m) => m.id.toLowerCase()));
+  if (!seen.has(OPENROUTER_DEFAULT_MODEL.toLowerCase())) {
+    models.unshift({
+      id: OPENROUTER_DEFAULT_MODEL,
+      label: `${OPENROUTER_DEFAULT_MODEL} (default)`,
+      provider: "openrouter",
+      isFree: true,
+      available: true,
+      note: "Configured default free fallback router",
+    });
+  }
+  return models;
+}
+
+export async function listTokenRouterModels(): Promise<ProviderModelInfo[]> {
+  try {
+    return await fetchTokenRouterModels();
+  } catch (error) {
+    return fallbackTokenRouterModels(
+      `${safeError(error)} Showing configured default model.`
+    );
+  }
 }
 
 export async function listOpenRouterModels(): Promise<ProviderModelInfo[]> {
-  const headers: Record<string, string> = {};
-  if (process.env.OPENROUTER_API_KEY) headers.Authorization = `Bearer ${process.env.OPENROUTER_API_KEY}`;
-  const res = await fetch("https://openrouter.ai/api/v1/models", { headers, cache: "no-store" });
-  const text = await res.text();
-  if (!res.ok) throw new Error(`OpenRouter models API failed (${res.status}): ${text.slice(0, 200)}`);
-  const data = JSON.parse(text) as { data?: Array<{ id: string; name?: string; context_length?: number; pricing?: { prompt?: string; completion?: string; request?: string }; top_provider?: { is_moderated?: boolean } }> };
-  const models = (data.data || [])
-    .filter((m) => m && typeof m.id === "string")
-    .map((m) => {
-      const prompt = num(m.pricing?.prompt);
-      const completion = num(m.pricing?.completion);
-      const isFree = (prompt === 0 && completion === 0) || m.id.endsWith(":free") || m.id === "openrouter/free";
-      return {
-        id: m.id,
-        label: m.name || m.id,
-        provider: "openrouter" as const,
-        contextLength: typeof m.context_length === "number" ? m.context_length : null,
-        pricingPrompt: prompt,
-        pricingCompletion: completion,
-        isFree,
-        available: true,
-        note: isFree ? "free" : "paid",
-      };
-    });
-
-  // Ensure the routing option is present even if not returned by the catalog.
-  if (!models.some((m) => m.id === "openrouter/free")) {
-    models.unshift({
-      id: "openrouter/free",
-      label: "OpenRouter Free Router",
-      provider: "openrouter",
-      contextLength: null,
-      pricingPrompt: 0,
-      pricingCompletion: 0,
-      isFree: true,
-      available: true,
-      note: "Routes to available free models (may have no providers at times)",
-    });
+  try {
+    return await fetchOpenRouterModels();
+  } catch (error) {
+    return fallbackOpenRouterModels(
+      `${safeError(error)} Showing configured default model.`
+    );
   }
-  return models.sort((a, b) => {
-    if (a.id === "openrouter/free") return -1;
-    if (b.id === "openrouter/free") return 1;
-    if (a.isFree !== b.isFree) return a.isFree ? -1 : 1;
-    return a.id.localeCompare(b.id);
-  });
 }
 
-export async function listGeminiModels(): Promise<ProviderModelInfo[]> {
-  // Gemini SDK/model listing is not wired; return configured/common IDs as advisory.
-  const configured = process.env.GEMINI_TEXT_MODEL || "gemini-2.0-flash";
-  const ids = Array.from(new Set([configured, "gemini-2.0-flash", "gemini-2.0-flash-lite", "gemini-1.5-flash"]));
-  return ids.map((id) => ({ id, label: id, provider: "gemini" as const, available: true, note: "availability depends on API key/project" }));
+export async function listProviderModels(): Promise<{
+  models: Record<TextProviderId, ProviderModelInfo[]>;
+  errors: Record<TextProviderId, string | null>;
+}> {
+  const [tokenrouter, openrouter] = await Promise.all([
+    fetchTokenRouterModels()
+      .then((models) => ({ models, error: null as string | null }))
+      .catch((error) => ({
+        models: fallbackTokenRouterModels(
+          `${safeError(error)} Showing configured default model.`
+        ),
+        error: safeError(error),
+      })),
+    fetchOpenRouterModels()
+      .then((models) => ({ models, error: null as string | null }))
+      .catch((error) => ({
+        models: fallbackOpenRouterModels(
+          `${safeError(error)} Showing configured default model.`
+        ),
+        error: safeError(error),
+      })),
+  ]);
+  return {
+    models: { tokenrouter: tokenrouter.models, openrouter: openrouter.models },
+    errors: { tokenrouter: tokenrouter.error, openrouter: openrouter.error },
+  };
 }

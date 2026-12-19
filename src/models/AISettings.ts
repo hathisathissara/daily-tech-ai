@@ -1,12 +1,17 @@
 import mongoose, { Schema, Document, Model } from "mongoose";
 import { DEFAULT_TECH_CATEGORIES } from "./Automation";
 import {
-    DEFAULT_WEEKLY_SCHEDULE,
-    type TopicSelectionMode,
-    type WeeklyTopicSchedule,
+  DEFAULT_WEEKLY_SCHEDULE,
+  type TopicSelectionMode,
+  type WeeklyTopicSchedule,
 } from "@/lib/topic-constants";
 
-export type TextProviderName = "gemini" | "groq" | "openrouter";
+import {
+  OPENROUTER_DEFAULT_MODEL,
+  TOKENROUTER_DEFAULT_MODEL,
+} from "@/lib/ai/text-generation/types";
+
+export type TextProviderName = "tokenrouter" | "openrouter";
 
 export interface IAISettings extends Document {
   textModel: string;
@@ -23,12 +28,14 @@ export interface IAISettings extends Document {
   imageHeight: number;
   topicMode: TopicSelectionMode;
   weeklySchedule: WeeklyTopicSchedule;
-  // Multi-provider text generation
-  primaryTextProvider: TextProviderName;
+  /** TokenRouter is always the primary text provider. */
+  primaryTextProvider: "tokenrouter";
   primaryTextModel: string;
-  fallbackTextProvider: TextProviderName | "none";
+  /** OpenRouter is always fallback-only. */
+  fallbackTextProvider: "openrouter";
   fallbackTextModel: string;
   enableFallback: boolean;
+  allowPaidModels: boolean;
   updatedAt: Date;
 }
 
@@ -36,7 +43,7 @@ const AISettingsSchema = new Schema<IAISettings>(
   {
     textModel: {
       type: String,
-      default: process.env.GEMINI_TEXT_MODEL || "gemini-3.5-flash-lite",
+      default: TOKENROUTER_DEFAULT_MODEL,
     },
     imageModel: {
       type: String,
@@ -83,26 +90,24 @@ const AISettingsSchema = new Schema<IAISettings>(
     },
     primaryTextProvider: {
       type: String,
-      enum: ["gemini", "groq", "openrouter"],
-      default: "openrouter",
+      enum: ["tokenrouter"],
+      default: "tokenrouter",
     },
     primaryTextModel: {
       type: String,
-      default: "openrouter/free",
+      default: TOKENROUTER_DEFAULT_MODEL,
     },
     fallbackTextProvider: {
       type: String,
-      enum: ["gemini", "groq", "openrouter", "none"],
-      default: "none",
+      enum: ["openrouter"],
+      default: "openrouter",
     },
     fallbackTextModel: {
       type: String,
-      default: "",
+      default: OPENROUTER_DEFAULT_MODEL,
     },
-    enableFallback: {
-      type: Boolean,
-      default: false,
-    },
+    enableFallback: { type: Boolean, default: true },
+    allowPaidModels: { type: Boolean, default: false },
   },
   { timestamps: true }
 );

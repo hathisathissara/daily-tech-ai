@@ -6,35 +6,39 @@ import { AISettings } from "@/models/AISettings";
 import { logActivity } from "@/lib/activity";
 import { Automation } from "@/models/Automation";
 import { DEFAULT_APP_TIMEZONE } from "@/lib/colombo-time";
-import { getGeminiQuotaStatus } from "@/lib/gemini-quota";
 import {
   TOPIC_SELECTION_MODES,
   getDayKeyInTimeZone,
   normalizeWeeklySchedule,
 } from "@/lib/topic-constants";
 import { listTextProviders } from "@/lib/ai/text-generation";
-import { listGeminiModels, listGroqModels, listOpenRouterModels } from "@/lib/ai/model-catalog";
+import {
+  OPENROUTER_DEFAULT_MODEL,
+  TOKENROUTER_DEFAULT_MODEL,
+} from "@/lib/ai/text-generation/types";
+import { listProviderModels } from "@/lib/ai/model-catalog";
+import { getProviderKeysOverview } from "@/lib/ai/provider-service";
+import { modelPolicyError } from "@/lib/ai/model-policy";
 import { TextGenerationLog } from "@/models/TextGenerationLog";
 
-const weeklyScheduleSchema = z
-  .object({
-    monday: z.string().min(1),
-    tuesday: z.string().min(1),
-    wednesday: z.string().min(1),
-    thursday: z.string().min(1),
-    friday: z.string().min(1),
-    saturday: z.string().min(1),
-    sunday: z.string().min(1),
-  })
-  .partial();
+const weeklyScheduleSchema = z.object({
+  monday: z.string().min(1),
+  tuesday: z.string().min(1),
+  wednesday: z.string().min(1),
+  thursday: z.string().min(1),
+  friday: z.string().min(1),
+  saturday: z.string().min(1),
+  sunday: z.string().min(1),
+}).partial();
 
 const settingsSchema = z.object({
-  textModel: z.string().min(2).optional(), // legacy compat
-  primaryTextProvider: z.enum(["gemini", "groq", "openrouter"]).optional(),
+  textModel: z.string().min(2).optional(),
+  primaryTextProvider: z.enum(["tokenrouter"]).optional(),
   primaryTextModel: z.string().min(2).optional(),
-  fallbackTextProvider: z.enum(["gemini", "groq", "openrouter", "none"]).optional(),
-  fallbackTextModel: z.string().optional(),
+  fallbackTextProvider: z.enum(["openrouter"]).optional(),
+  fallbackTextModel: z.string().min(2).optional(),
   enableFallback: z.boolean().optional(),
+  allowPaidModels: z.boolean().optional(),
   imageModel: z.string().min(2).optional(),
   language: z.string().min(2).optional(),
   writingTone: z.string().min(4).optional(),
@@ -54,42 +58,34 @@ export async function GET() {
   try {
     await requireAdmin();
     await connectDB();
-
-    const { getAISettings } = await import("@/lib/gemini");
-    const [settings, automation, geminiQuota, usageLogs] = await Promise.all([
+    const { getAISettings } = await import("@/lib/ai-content");
+    const [settings, automation, usageLogs, providerKeysOverview, modelCatalog, providers] = await Promise.all([
       getAISettings(),
       Automation.findOne().select("timezone").lean(),
-      getGeminiQuotaStatus(),
       TextGenerationLog.find().sort({ createdAt: -1 }).limit(20).lean(),
+      getProviderKeysOverview(),
+      listProviderModels(),
+      listTextProviders(),
     ]);
 
-    const settingsObjRaw = settings.toObject() as unknown as Record<string, unknown>;
-
-    const settingsObj = settingsObjRaw;
+    const settingsObj = settings.toObject() as unknown as Record<string, unknown>;
     const normalizedSchedule = normalizeWeeklySchedule((settingsObj.weeklySchedule as Parameters<typeof normalizeWeeklySchedule>[0]) ?? undefined);
     const topicMode = settingsObj.topicMode === "random" ? "random" : "weekly";
     const timezone = automation?.timezone || DEFAULT_APP_TIMEZONE;
     const currentDay = getDayKeyInTimeZone(new Date(), timezone);
-    const providers = listTextProviders();
-
-    // Include model catalog for settings UI (best-effort; per-provider errors returned).
-    const [geminiModels, groqModels, openrouterModels] = await Promise.all([
-      listGeminiModels().catch((e) => ({ error: e instanceof Error ? e.message : String(e) })),
-      listGroqModels().catch((e) => ({ error: e instanceof Error ? e.message : String(e) })),
-      listOpenRouterModels().catch((e) => ({ error: e instanceof Error ? e.message : String(e) })),
-    ]);
-
-    // Back-compat shape for older UI/consumers
-    const geminiConfigured = Boolean(process.env.GEMINI_API_KEY);
+    const selectedModel = ((settingsObj.primaryTextModel as string) || (settingsObj.textModel as string) || TOKENROUTER_DEFAULT_MODEL).trim();
+    const fallbackModel = ((settingsObj.fallbackTextModel as string) || OPENROUTER_DEFAULT_MODEL).trim();
 
     return NextResponse.json({
       settings: {
         ...settingsObj,
-        primaryTextProvider: (settingsObj.primaryTextProvider as string) || "openrouter",
-        primaryTextModel: (settingsObj.primaryTextModel as string) || (settingsObj.textModel as string) || "openrouter/free",
-        fallbackTextProvider: (settingsObj.fallbackTextProvider as string) || "none",
-        fallbackTextModel: (settingsObj.fallbackTextModel as string) || "",
-        enableFallback: Boolean(settingsObj.enableFallback),
+        primaryTextProvider: "tokenrouter",
+        primaryTextModel: selectedModel,
+        textModel: selectedModel,
+        fallbackTextProvider: "openrouter",
+        fallbackTextModel: fallbackModel,
+        enableFallback: true,
+        allowPaidModels: Boolean(settingsObj.allowPaidModels),
         writingTone: (settingsObj.writingTone as string) ?? "Informative, engaging, and clear technology journalism",
         imageStyle: (settingsObj.imageStyle as string) ?? "Premium modern technology aesthetic, dark cinematic background, black and charcoal tones with subtle cyan and neon-blue accent lighting, realistic 3D elements, professional studio lighting",
         imageHeight: typeof settingsObj.imageHeight === "number" ? settingsObj.imageHeight : 1350,
@@ -98,24 +94,20 @@ export async function GET() {
         weeklySchedule: normalizedSchedule,
       },
       providers,
-      models: {
-        gemini: Array.isArray(geminiModels) ? geminiModels : [],
-        groq: Array.isArray(groqModels) ? groqModels : [],
-        openrouter: Array.isArray(openrouterModels) ? openrouterModels : [],
-      },
-      modelErrors: {
-        gemini: !Array.isArray(geminiModels) && geminiModels ? geminiModels.error : null,
-        groq: !Array.isArray(groqModels) && groqModels ? groqModels.error : null,
-        openrouter: !Array.isArray(openrouterModels) && openrouterModels ? openrouterModels.error : null,
-      },
-      geminiConfigured,
-      geminiQuota,
+      providerKeys: providerKeysOverview.states,
+      keyWarnings: providerKeysOverview.warnings,
+      tokenrouterConfigured: providerKeysOverview.states.tokenrouter.configured,
+      models: modelCatalog.models,
+      modelErrors: modelCatalog.errors,
       providerUsage: usageLogs.map((l) => {
         const log = l as unknown as Record<string, unknown>;
         return {
           id: String(log._id),
           provider: log.provider,
-          model: (log.modelName as string) || (log.model as string) || "",
+          primaryProvider: log.primaryProvider || "tokenrouter",
+          model: (log.modelName as string) || "",
+          requestedModel: (log.requestedModel as string) || "",
+          fallbackModel: (log.fallbackModel as string) || "",
           operation: log.operation,
           status: log.status,
           durationMs: log.durationMs,
@@ -123,23 +115,19 @@ export async function GET() {
           errorType: (log.errorType as string) || "",
           errorMessage: (log.errorMessage as string) || "",
           usedFallback: Boolean(log.usedFallback),
-          fallbackFrom: (log.fallbackFrom as string | null) || null,
+          fallbackFrom: (log.fallbackFrom as string | null) ?? null,
+          primaryFailureKind: (log.primaryFailureKind as string) || "",
+          primaryFailureReason: (log.primaryFailureReason as string) || "",
           createdAt: log.createdAt,
         };
       }),
-      scheduleContext: {
-        timezone,
-        currentDay,
-      },
+      scheduleContext: { timezone, currentDay },
     });
   } catch (error) {
     if (error instanceof Error && error.message === "UNAUTHORIZED") {
       return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
     }
-    return NextResponse.json(
-      { error: "Failed to fetch AI settings." },
-      { status: 500 }
-    );
+    return NextResponse.json({ error: "Failed to fetch AI settings." }, { status: 500 });
   }
 }
 
@@ -149,108 +137,67 @@ export async function PATCH(request: NextRequest) {
     const body = await request.json();
     const parsed = settingsSchema.safeParse(body);
     if (!parsed.success) {
-      return NextResponse.json(
-        { error: parsed.error.issues[0]?.message || "Invalid settings." },
-        { status: 400 }
-      );
+      return NextResponse.json({ error: parsed.error.issues[0]?.message || "Invalid settings." }, { status: 400 });
     }
-
     await connectDB();
     let settings = await AISettings.findOne();
-    if (!settings) {
-      settings = await AISettings.create({});
-    }
+    if (!settings) settings = await AISettings.create({});
+
     const { weeklySchedule, ...rest } = parsed.data;
+    const allowPaidModels = rest.allowPaidModels ?? Boolean(settings.allowPaidModels);
+    const chosenPrimaryModel = (rest.primaryTextModel || rest.textModel || settings.primaryTextModel || settings.textModel || TOKENROUTER_DEFAULT_MODEL).trim();
+    const chosenFallbackModel = (rest.fallbackTextModel || settings.fallbackTextModel || OPENROUTER_DEFAULT_MODEL).trim();
 
-    // Validate selected models against provider catalogs (prevents saving decommissioned IDs).
-    const [groqModels, openrouterModels] = await Promise.all([
-      listGroqModels().catch(() => []),
-      listOpenRouterModels().catch(() => []),
-    ]);
-    const groqIds = new Set(Array.isArray(groqModels) ? groqModels.map((m) => m.id) : []);
-    const orIds = new Set(Array.isArray(openrouterModels) ? openrouterModels.map((m) => m.id) : []);
-    const settingsDoc = settings as unknown as Record<string, unknown>;
-    const nextPrimaryProvider = rest.primaryTextProvider ?? (settingsDoc.primaryTextProvider as string | undefined) ?? "openrouter";
-    const nextPrimaryModel = rest.primaryTextModel ?? (settingsDoc.primaryTextModel as string | undefined) ?? "";
-    const nextFallbackProvider = rest.fallbackTextProvider ?? (settingsDoc.fallbackTextProvider as string | undefined) ?? "none";
-    const nextFallbackModel = rest.fallbackTextModel ?? (settingsDoc.fallbackTextModel as string | undefined) ?? "";
-    const nextEnableFallback = rest.enableFallback ?? (settingsDoc.enableFallback as boolean | undefined) ?? false;
-
-    if (nextEnableFallback && nextFallbackProvider === "none") {
-      return NextResponse.json({ error: "Select a fallback provider or disable automatic fallback." }, { status: 400 });
+    const primaryPolicyError = modelPolicyError("tokenrouter", chosenPrimaryModel, allowPaidModels);
+    if (primaryPolicyError) {
+      return NextResponse.json({ error: primaryPolicyError }, { status: 400 });
     }
-    if (nextEnableFallback && nextFallbackProvider === nextPrimaryProvider) {
-      return NextResponse.json({ error: "Fallback provider must be different from primary provider." }, { status: 400 });
-    }
-    if (nextPrimaryProvider === "groq" && nextPrimaryModel) {
-      if (groqIds.size > 0 && !groqIds.has(nextPrimaryModel)) {
-        return NextResponse.json({ error: `Groq model "${nextPrimaryModel}" is not available for this API key. Refresh models and select an available model.` }, { status: 400 });
-      }
-    }
-    if (nextPrimaryProvider === "openrouter" && nextPrimaryModel) {
-      if (orIds.size > 0 && !orIds.has(nextPrimaryModel)) {
-        return NextResponse.json({ error: `OpenRouter model "${nextPrimaryModel}" is not currently available. Refresh models and select an available model.` }, { status: 400 });
-      }
-      if (nextPrimaryModel.endsWith(":free") || nextPrimaryModel === "openrouter/free") {
-        // allowed; availability handled above
-      }
-    }
-    if (nextEnableFallback && nextFallbackProvider === "groq") {
-      if (!nextFallbackModel) return NextResponse.json({ error: "Select a Groq fallback model." }, { status: 400 });
-      if (groqIds.size > 0 && !groqIds.has(nextFallbackModel)) {
-        return NextResponse.json({ error: `Groq fallback model "${nextFallbackModel}" is not available for this API key.` }, { status: 400 });
-      }
-    }
-    if (nextEnableFallback && nextFallbackProvider === "openrouter") {
-      if (!nextFallbackModel) return NextResponse.json({ error: "Select an OpenRouter fallback model." }, { status: 400 });
-      if (orIds.size > 0 && !orIds.has(nextFallbackModel)) {
-        return NextResponse.json({ error: `OpenRouter fallback model "${nextFallbackModel}" is not currently available.` }, { status: 400 });
-      }
+    const fallbackPolicyError = modelPolicyError("openrouter", chosenFallbackModel, allowPaidModels);
+    if (fallbackPolicyError) {
+      return NextResponse.json({ error: fallbackPolicyError }, { status: 400 });
     }
 
     Object.assign(settings, rest);
-
-    // Keep legacy textModel aligned when Gemini is primary (existing code still reads it)
-    if (settings.primaryTextProvider === "gemini" && settings.primaryTextModel) {
-      settings.textModel = settings.primaryTextModel;
-    } else if (rest.textModel && !settings.primaryTextModel) {
-      settings.primaryTextModel = rest.textModel;
-    }
-
+    settings.primaryTextProvider = "tokenrouter";
+    settings.primaryTextModel = chosenPrimaryModel;
+    settings.textModel = chosenPrimaryModel;
+    settings.fallbackTextProvider = "openrouter";
+    settings.fallbackTextModel = chosenFallbackModel;
+    // OpenRouter is always fallback-only and is never selected as primary.
+    settings.enableFallback = true;
+    settings.allowPaidModels = allowPaidModels;
     if (weeklySchedule) {
-      settings.weeklySchedule = normalizeWeeklySchedule({
-        ...normalizeWeeklySchedule(settings.weeklySchedule),
-        ...weeklySchedule,
-      });
+      settings.weeklySchedule = normalizeWeeklySchedule({ ...normalizeWeeklySchedule(settings.weeklySchedule), ...weeklySchedule });
       settings.markModified("weeklySchedule");
     }
-
     await settings.save();
-
     if (parsed.data.enabledCategories) {
-      await Automation.updateMany(
-        {},
-        { $set: { enabledCategories: parsed.data.enabledCategories } }
-      );
+      await Automation.updateMany({}, { $set: { enabledCategories: parsed.data.enabledCategories } });
     }
-
     await logActivity({
       action: "AI_SETTINGS_UPDATED",
-      description: "Administrator updated AI provider and content configuration",
+      description: `Administrator updated AI configuration (primary TokenRouter/${settings.primaryTextModel}, fallback OpenRouter/${settings.fallbackTextModel}${settings.allowPaidModels ? ", paid models allowed" : ", free models only"}).`,
       status: "info",
       metadata: {
-        primaryTextProvider: settings.primaryTextProvider,
-        primaryTextModel: settings.primaryTextModel,
-        fallbackTextProvider: settings.fallbackTextProvider,
-        enableFallback: settings.enableFallback,
+        primaryProvider: "tokenrouter",
+        primaryModel: settings.primaryTextModel,
+        fallbackProvider: "openrouter",
+        fallbackModel: settings.fallbackTextModel,
+        allowPaidModels: settings.allowPaidModels,
         topicMode: settings.topicMode,
         enabledCategoriesCount: settings.enabledCategories?.length ?? 0,
       },
     });
-
     return NextResponse.json({
       settings: {
         ...settings.toObject(),
+        primaryTextProvider: "tokenrouter",
+        primaryTextModel: settings.primaryTextModel,
+        textModel: settings.primaryTextModel,
+        fallbackTextProvider: "openrouter",
+        fallbackTextModel: settings.fallbackTextModel,
+        enableFallback: true,
+        allowPaidModels: settings.allowPaidModels,
         topicMode: settings.topicMode === "random" ? "random" : "weekly",
         weeklySchedule: normalizeWeeklySchedule(settings.weeklySchedule),
       },
@@ -259,9 +206,6 @@ export async function PATCH(request: NextRequest) {
     if (error instanceof Error && error.message === "UNAUTHORIZED") {
       return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
     }
-    return NextResponse.json(
-      { error: "Failed to update AI settings." },
-      { status: 500 }
-    );
+    return NextResponse.json({ error: "Failed to update AI settings." }, { status: 500 });
   }
 }

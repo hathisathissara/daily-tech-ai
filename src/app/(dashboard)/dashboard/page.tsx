@@ -71,16 +71,7 @@ async function DashboardContent() {
     performanceData,
     dailyImage,
     imageUsage,
-    geminiQuota,
   } = await getDashboardOverview();
-
-  const quotaExceeded = geminiQuota.status === "exceeded";
-  const quotaTime = (value?: string) =>
-    value
-      ? new Date(value).toLocaleString("en-US", {
-          timeZone: "Asia/Colombo",
-        })
-      : "—";
 
   const automationTiming = `${stats.automationEnabled ? "Enabled" : "Disabled"} · Daily job`;
 
@@ -96,6 +87,39 @@ async function DashboardContent() {
           </span>
         }
       />
+
+      {aiEngine.keyWarnings.length > 0 && (
+        <div className="space-y-2">
+          {aiEngine.keyWarnings.map((warning) => {
+            const severe =
+              warning.level === "expired" || warning.level === "critical";
+            const prominent = warning.level === "prominent";
+            return (
+              <div
+                key={`${warning.provider}-${warning.level}`}
+                className={`flex items-start gap-3 rounded-xl border px-4 py-3 text-xs ${
+                  severe
+                    ? "border-danger/30 bg-danger/10 text-danger"
+                    : prominent
+                    ? "border-warning/35 bg-warning/10 text-warning"
+                    : "border-warning/20 bg-warning/5 text-warning"
+                }`}
+              >
+                <AlertTriangle className="mt-0.5 size-4 shrink-0" />
+                <div className="min-w-0 space-y-1">
+                  <p className="font-semibold">{warning.title}</p>
+                  <p className="leading-relaxed opacity-90">{warning.message}</p>
+                  {warning.provider === "tokenrouter" && (
+                    <p className="leading-relaxed opacity-80">
+                      {warning.notice}
+                    </p>
+                  )}
+                </div>
+              </div>
+            );
+          })}
+        </div>
+      )}
 
       {/* KPI row */}
       <div className="grid grid-cols-2 gap-3 sm:gap-4 lg:grid-cols-5">
@@ -155,70 +179,6 @@ async function DashboardContent() {
           tone="neutral"
         />
       </div>
-
-      {/* Gemini quota status */}
-      <Card className={quotaExceeded ? "ring-1 ring-danger/30" : undefined}>
-        <CardHeader className="flex flex-row items-center justify-between gap-3 border-b border-line/70 pb-3">
-          <CardTitle className="flex items-center gap-2">
-            <Sparkles className="size-4 text-ink-3" />
-            Gemini API Quota
-            <span className="font-normal text-ink-3">
-              · {geminiQuota.dateKey} · Asia/Colombo
-            </span>
-          </CardTitle>
-          <StatusBadge
-            status={
-              quotaExceeded
-                ? "Quota Exceeded"
-                : geminiQuota.status === "limited"
-                ? "Rate Limited"
-                : "Operational"
-            }
-          />
-        </CardHeader>
-        <CardContent className="space-y-2 pt-1 text-xs">
-          <InfoRow
-            label="Quota state"
-            value={
-              geminiQuota.dailyQuotaExhausted
-                ? "Daily quota exhausted"
-                : quotaExceeded
-                ? "Temporarily limited"
-                : "Within limit"
-            }
-          />
-          {geminiQuota.lastStatusCode && (
-            <InfoRow
-              label="Last HTTP status"
-              value={String(geminiQuota.lastStatusCode)}
-            />
-          )}
-          {geminiQuota.lastQuotaErrorAt && (
-            <InfoRow
-              label="Last quota error"
-              value={quotaTime(geminiQuota.lastQuotaErrorAt)}
-            />
-          )}
-          {geminiQuota.retryAfterAt && (
-            <InfoRow
-              label="Retry available"
-              value={quotaTime(geminiQuota.retryAfterAt)}
-            />
-          )}
-          {quotaExceeded && (
-            <p className="rounded-lg border border-danger/20 bg-danger/10 p-2.5 leading-relaxed text-danger">
-              Gemini quota is exhausted. Scheduled generation pauses safely and
-              resumes after the quota resets. No incomplete or invalid content is
-              published.
-            </p>
-          )}
-          {geminiQuota.message && (
-            <p className="line-clamp-2 text-[11px] text-ink-3">
-              {geminiQuota.message}
-            </p>
-          )}
-        </CardContent>
-      </Card>
 
       {/* Daily image */}
       <Card>

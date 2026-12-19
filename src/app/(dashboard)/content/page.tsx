@@ -35,6 +35,7 @@ import { EmptyState } from "@/components/ui/empty-state";
 import { ErrorState } from "@/components/ui/error-state";
 import { useToast } from "@/components/ui/toast";
 import { cn } from "@/lib/utils";
+import { notifyGenerationComplete } from "@/lib/generation-events";
 
 interface PostItem {
   _id: string;
@@ -50,10 +51,10 @@ interface PostItem {
   scheduledAt?: string | null;
   facebookPostId?: string;
   facebookPermalink?: string;
-  aiProvider?: "gemini" | "groq" | "openrouter";
+  aiProvider?: "tokenrouter" | "openrouter";
   aiModel?: string;
   usedFallback?: boolean;
-  fallbackFrom?: "gemini" | "groq" | "openrouter" | null;
+  fallbackFrom?: "tokenrouter" | null;
   createdAt: string;
 }
 
@@ -209,6 +210,7 @@ export default function ContentPage() {
       if (data.post || res.ok) {
         await loadPosts();
       }
+      notifyGenerationComplete();
     } catch {
       toastError("Generation failed", "Network error during generation.");
     } finally {
@@ -228,9 +230,12 @@ export default function ContentPage() {
         const data = await res.json();
         toastError("Regeneration failed", data.error || "Please try again.");
       } else {
-        success("Caption regenerated");
+        success(
+          mode === "caption" ? "Caption regenerated" : "Post regenerated"
+        );
         await loadPosts();
       }
+      notifyGenerationComplete();
     } catch {
       toastError("Regeneration failed", "Network error. Please try again.");
     } finally {

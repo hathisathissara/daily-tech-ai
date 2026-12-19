@@ -8,6 +8,8 @@ export type PostStatusType =
   | "Published"
   | "Failed";
 
+export type PostAIProvider = "tokenrouter" | "openrouter";
+
 export interface IPost extends Document {
   title: string;
   topic: string;
@@ -28,10 +30,17 @@ export interface IPost extends Document {
   retryCount: number;
   errorMessage?: string;
   isTest?: boolean;
-  aiProvider?: "gemini" | "groq" | "openrouter";
+  /** Actual provider that produced the current content. */
+  aiProvider?: PostAIProvider;
+  /** Actual model ID returned by the provider. */
   aiModel?: string;
+  aiRequestedModel?: string;
+  primaryProvider?: PostAIProvider;
+  primaryModel?: string;
+  primaryFailureKind?: string;
+  primaryFailureReason?: string;
   usedFallback?: boolean;
-  fallbackFrom?: "gemini" | "groq" | "openrouter" | null;
+  fallbackFrom?: "tokenrouter" | null;
   createdAt: Date;
   updatedAt: Date;
 }
@@ -75,13 +84,22 @@ const PostSchema = new Schema<IPost>(
     isTest: { type: Boolean, default: false, index: true },
     aiProvider: {
       type: String,
-      enum: ["gemini", "groq", "openrouter"],
+      enum: ["tokenrouter", "openrouter"],
     },
     aiModel: { type: String, default: "" },
+    aiRequestedModel: { type: String, default: "" },
+    primaryProvider: {
+      type: String,
+      enum: ["tokenrouter", "openrouter"],
+      default: "tokenrouter",
+    },
+    primaryModel: { type: String, default: "" },
+    primaryFailureKind: { type: String, default: "" },
+    primaryFailureReason: { type: String, default: "" },
     usedFallback: { type: Boolean, default: false },
     fallbackFrom: {
       type: String,
-      enum: ["gemini", "groq", "openrouter"],
+      enum: ["tokenrouter", null],
       default: null,
     },
   },

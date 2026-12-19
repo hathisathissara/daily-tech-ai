@@ -3,12 +3,23 @@ import { BrandMark } from "./Logo";
 import { Card, CardContent } from "@/components/ui/card";
 
 interface LegalPageProps {
+  eyebrow?: string;
   title: string;
+  description?: string;
+  updatedAt?: string;
   lastUpdated?: string;
   children: React.ReactNode;
 }
 
-export function LegalPage({ title, lastUpdated, children }: LegalPageProps) {
+export function LegalPage({
+  eyebrow,
+  title,
+  description,
+  updatedAt,
+  lastUpdated,
+  children,
+}: LegalPageProps) {
+  const updatedLabel = updatedAt || lastUpdated;
   return (
     <main className="ambient-field relative min-h-screen overflow-hidden bg-canvas px-4 py-10 sm:px-6 sm:py-16">
       <div className="auth-grid pointer-events-none absolute inset-0" aria-hidden="true" />
@@ -34,11 +45,23 @@ export function LegalPage({ title, lastUpdated, children }: LegalPageProps) {
         <Card>
           <CardContent className="space-y-6 p-6 sm:p-8">
             <div className="space-y-1.5 border-b border-line/70 pb-5">
+              {eyebrow && (
+                <p className="text-[10px] font-medium uppercase tracking-[0.22em] text-brand">
+                  {eyebrow}
+                </p>
+              )}
               <h1 className="font-heading text-xl font-semibold tracking-tight text-ink">
                 {title}
               </h1>
-              {lastUpdated && (
-                <p className="text-[11px] text-ink-3">{lastUpdated}</p>
+              {description && (
+                <p className="max-w-2xl text-[13px] leading-relaxed text-ink-3">
+                  {description}
+                </p>
+              )}
+              {updatedLabel && (
+                <p className="text-[11px] text-ink-3">
+                  Last updated: {updatedLabel}
+                </p>
               )}
             </div>
             <div className="space-y-6 text-sm leading-relaxed text-ink-2">

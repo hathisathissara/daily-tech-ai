@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import { requireAdmin } from "@/lib/auth";
 import { connectDB } from "@/lib/mongodb";
-import { getAISettings } from "@/lib/gemini";
+import { getAISettings } from "@/lib/ai-content";
 import {
   buildCloudflareTechPrompt,
   generateStandaloneImage,
@@ -63,7 +63,7 @@ export async function POST(request: NextRequest) {
     const height = parsed.data.height ?? settings.imageHeight ?? 1350;
     const style = parsed.data.style ?? settings.imageStyle;
 
-    // The model only produces a text-free background. The exact Gemini title
+    // The model only produces a text-free background. The exact generated title
     // is composited separately when requested.
     const prompt = buildCloudflareTechPrompt(
       parsed.data.prompt,
@@ -178,3 +178,5 @@ export async function POST(request: NextRequest) {
     );
   }
 }
+
+

@@ -1,56 +1,74 @@
-import { NextRequest, NextResponse } from "next/server";
+﻿import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
-import { requireAdmin } from "@/lib/auth";
-import { testTextProviderConnection, getAISettings } from "@/lib/gemini";
-import { getTextProvider } from "@/lib/ai/text-generation";
-import { TextProviderError } from "@/lib/ai/text-generation/errors";
+import { requireAdmin, getSessionUser } from "@/lib/auth";
+import { testProviderConnectionForAdmin } from "@/lib/ai/provider-service";
+import { getProviderKeyState } from "@/lib/ai/provider-keys";
+import { TextProviderError, redactSecrets } from "@/lib/ai/text-generation/errors";
 
 const bodySchema = z.object({
-  provider: z.enum(["gemini", "groq", "openrouter"]).default("gemini"),
+  provider: z.enum(["tokenrouter", "openrouter"]).default("tokenrouter"),
   model: z.string().min(1).optional(),
 });
+
+function statusForError(kind: string | undefined): number {
+  if (kind === "rate_limit" || kind === "quota") return 429;
+  if (
+    kind === "auth" ||
+    kind === "key_expired" ||
+    kind === "ip_not_allowed" ||
+    kind === "invalid_request"
+  ) {
+    return 400;
+  }
+  if (kind === "unavailable" || kind === "network" || kind === "timeout") return 503;
+  return 500;
+}
 
 export async function POST(request: NextRequest) {
   try {
     await requireAdmin();
+    const user = await getSessionUser().catch(() => null);
     const body = await request.json().catch(() => ({}));
     const parsed = bodySchema.safeParse(body);
     if (!parsed.success) {
       return NextResponse.json({ ok: false, error: "Invalid test request." }, { status: 400 });
     }
-
-    const settings = await getAISettings();
-    const provider = parsed.data.provider;
-    const model =
-      parsed.data.model ||
-      (provider === settings.primaryTextProvider
-        ? settings.primaryTextModel || settings.textModel
-        : provider === settings.fallbackTextProvider
-          ? settings.fallbackTextModel
-          : provider === "gemini"
-            ? (process.env.GEMINI_TEXT_MODEL || "gemini-3.5-flash-lite")
-            : provider === "groq"
-              ? "openai/gpt-oss-120b"
-              : "openrouter/free");
-
-    const p = getTextProvider(provider);
-    if (!p.isConfigured()) {
-      return NextResponse.json(
-        { ok: false, provider, model, error: `${p.envKey} is not configured.` },
-        { status: 400 }
-      );
-    }
-
-    const result = await testTextProviderConnection(provider, model);
-    return NextResponse.json({ ok: true, provider, model: result.model, message: result.message });
+    const { provider, model } = parsed.data;
+    const result = await testProviderConnectionForAdmin({
+      provider,
+      model,
+      updateMetadata: true,
+      userEmail: user?.email,
+    });
+    const state = await getProviderKeyState(provider).catch(() => undefined);
+    return NextResponse.json({
+      ok: true,
+      provider,
+      model: result.returnedModel,
+      requestedModel: result.requestedModel,
+      durationMs: result.durationMs,
+      message: result.message,
+      test: result,
+      state,
+    });
   } catch (error) {
     if (error instanceof Error && error.message === "UNAUTHORIZED") {
-      return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+      return NextResponse.json({ ok: false, error: "Unauthorized" }, { status: 401 });
     }
-    const err = error instanceof TextProviderError ? error : null;
-    const message = err?.message || (error instanceof Error ? error.message : "Provider connection test failed.");
-
-    const status = err?.kind === "rate_limit" || err?.kind === "quota" ? 429 : err?.kind === "auth" ? 400 : 500;
-    return NextResponse.json({ ok: false, error: message }, { status });
+    if (error instanceof TextProviderError) {
+      const state = await getProviderKeyState(
+        error.provider === "openrouter" ? "openrouter" : "tokenrouter"
+      ).catch(() => undefined);
+      return NextResponse.json({
+        ok: false,
+        provider: error.provider,
+        kind: error.kind,
+        status: error.status ?? null,
+        retryable: error.retryable,
+        error: redactSecrets(error.message),
+        state,
+      }, { status: statusForError(error.kind) });
+    }
+    return NextResponse.json({ ok: false, error: "Connection test failed." }, { status: 500 });
   }
 }

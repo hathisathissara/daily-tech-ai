@@ -1,4 +1,4 @@
-﻿export const MAX_IMAGE_PROMPT_CHARS = 700;
+export const MAX_IMAGE_PROMPT_CHARS = 700;
 
 const NO_TEXT_DIRECTIVE =
   "No text, no letters, no words, no numbers, no typography, no captions, no labels, no watermarks, no logos, no brand marks, no UI screenshots with readable text.";

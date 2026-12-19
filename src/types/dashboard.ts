@@ -1,30 +1,44 @@
-export type PostStatus =
-  | "Draft"
-  | "Generated"
-  | "Scheduled"
-  | "Publishing"
-  | "Published"
-  | "Failed";
+﻿export type PostStatus = "Draft" | "Generated" | "Scheduled" | "Publishing" | "Published" | "Failed";
+export type ServiceHealth = "Operational" | "Not Configured" | "Disconnected" | "Error" | "Disabled";
+export type TextProviderType = "tokenrouter" | "openrouter";
+export type KeyWarningLevel = "upcoming" | "prominent" | "critical" | "expired";
 
-export type ServiceHealth =
-  | "Operational"
-  | "Not Configured"
-  | "Disconnected"
-  | "Error"
-  | "Disabled";
-
-export type TextProviderType = "gemini" | "groq" | "openrouter";
+export interface KeyExpirationWarningPreview {
+  provider: TextProviderType;
+  level: KeyWarningLevel;
+  title: string;
+  message: string;
+  notice: string;
+  remainingDays?: number | null;
+  expiresAtLabel?: string | null;
+}
 
 export interface AIEngineStatusPreview {
-  primaryProvider: TextProviderType;
-  primaryModel: string;
-  activeProvider: TextProviderType;
-  activeModel: string;
-  usedFallback: boolean;
-  fallbackFrom?: TextProviderType | null;
+  /** Actual provider used by the most recent generation (or primary when idle). */
+  provider: TextProviderType;
+  providerLabel: string;
+  selectedModel: string;
+  returnedModel?: string;
+  requestedModel?: string;
+  configured: boolean;
   status: "Active" | "Active (Fallback)" | "Failed" | "Not Configured";
   errorMessage?: string;
   lastUpdatedAt?: string;
+  primaryProvider: "tokenrouter";
+  primaryLabel: string;
+  primaryModel: string;
+  primaryConfigured: boolean;
+  fallbackProvider: "openrouter";
+  fallbackLabel: string;
+  fallbackModel: string;
+  fallbackConfigured: boolean;
+  activeProvider: TextProviderType | null;
+  activeProviderLabel: string | null;
+  usedFallback: boolean;
+  fallbackFrom?: TextProviderType | null;
+  primaryFailureKind?: string;
+  primaryFailureReason?: string;
+  keyWarnings: KeyExpirationWarningPreview[];
 }
 
 export interface DashboardStats {
@@ -80,31 +94,10 @@ export interface DailyImageStatusPreview {
   errorMessage?: string;
 }
 
-export interface GeminiQuotaStatusPreview {
-  status: "ok" | "limited" | "exceeded";
-  dateKey: string;
-  dailyQuotaExhausted: boolean;
-  lastStatusCode?: number;
-  lastQuotaErrorAt?: string;
-  retryAfterAt?: string;
-  operation?: string | null;
-  message?: string;
-}
-
 export interface ImageUsageSummary {
   dateKey: string;
   target: number;
-  generate: {
-    successCount: number;
-    failedCount: number;
-    lastStatusCode?: number;
-    lastErrorMessage?: string;
-  };
-  edit: {
-    successCount: number;
-    failedCount: number;
-    lastStatusCode?: number;
-    lastErrorMessage?: string;
-  };
+  generate: { successCount: number; failedCount: number; lastStatusCode?: number; lastErrorMessage?: string; };
+  edit: { successCount: number; failedCount: number; lastStatusCode?: number; lastErrorMessage?: string; };
   total: number;
 }

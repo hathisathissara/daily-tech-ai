@@ -31,6 +31,7 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { useToast } from "@/components/ui/toast";
+import { notifyGenerationComplete } from "@/lib/generation-events";
 
 interface JobRow {
   _id: string;
@@ -66,12 +67,12 @@ interface ExecutionRow {
   selectedCategory?: string;
   topicSelectionMode?: "weekly" | "random";
   selectionDay?: string;
-  primaryProvider?: "gemini" | "groq" | "openrouter";
+  primaryProvider?: "tokenrouter" | "openrouter";
   primaryModel?: string;
-  aiProvider?: "gemini" | "groq" | "openrouter";
+  aiProvider?: "tokenrouter" | "openrouter";
   aiModel?: string;
   usedFallback?: boolean;
-  fallbackFrom?: "gemini" | "groq" | "openrouter" | null;
+  fallbackFrom?: "tokenrouter" | null;
   steps: ExecutionStep[];
   startedAt: string;
   completedAt?: string | null;
@@ -230,6 +231,9 @@ export default function AutomationPage() {
         body: JSON.stringify({ mode }),
       });
       const data = await res.json();
+      // A test run generates text (and optionally publishes), so refresh the
+      // dashboard AI engine card even when generation failed.
+      notifyGenerationComplete();
       if (!res.ok || !data.success) {
         toastError(
           mode === "publish_test" ? "Publish Test failed" : "Test Run failed",

@@ -13,6 +13,7 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/u
 import { PageHeader } from "@/components/layout/PageHeader";
 import { StatusBadge } from "@/components/dashboard/StatusBadge";
 import { useToast } from "@/components/ui/toast";
+import { notifyGenerationComplete } from "@/lib/generation-events";
 
 type Run = {
   id: string; occurrenceDateKey: string; scheduledPublishAt: string; generationStatus: string; publishStatus: string;
@@ -94,6 +95,7 @@ export default function SpecialDatesPage() {
     try {
       const res = await fetch(`/api/special-dates/${runId}/${action}?force=1`, { method: "POST" });
       const data = await res.json();
+      if (action === "generate") notifyGenerationComplete();
       if (!res.ok) throw new Error(data.error || "Action failed");
       success(action === "generate" ? "Special date post generated" : "Special date post published", data.skipped ? data.reason : undefined);
       await load();

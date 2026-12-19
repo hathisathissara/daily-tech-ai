@@ -1,21 +1,16 @@
+﻿import { createGeneratedPostRecord, getAISettings, getTextGenerationConfig } from "./ai-content";
 import { connectDB } from "./mongodb";
-import { AutomationJob } from "@/models/AutomationJob";
 import { Automation } from "@/models/Automation";
-import { DailyImageGeneration } from "@/models/DailyImageGeneration";
+import { AutomationJob } from "@/models/AutomationJob";
 import { Post, type IPost } from "@/models/Post";
-import { createGeneratedPostRecord, getAISettings } from "./gemini";
+import { DailyImageGeneration } from "@/models/DailyImageGeneration";
 import { ensureSingleDailyImageForPost } from "./daily-image-service";
 import {
   DEFAULT_APP_TIMEZONE,
   getColomboDateKey,
   getZonedDateTime,
 } from "./colombo-time";
-import {
-  GeminiQuotaError,
-  isGeminiQuotaError,
-  sanitizeGeminiErrorText,
-} from "./gemini-quota";
-import { TextProviderError } from "./ai/text-generation/errors";
+import { TextProviderError, redactSecrets } from "./ai/text-generation/errors";
 import { logActivity } from "./activity";
 import {
   ExecutionTracker,
@@ -35,8 +30,8 @@ export function getTodayColomboPublishTime(
 }
 
 function safeErrorMessage(error: unknown): string {
-  if (error instanceof Error) return sanitizeGeminiErrorText(error.message);
-  return sanitizeGeminiErrorText(String(error));
+  if (error instanceof Error) return redactSecrets(error.message);
+  return redactSecrets(String(error));
 }
 
 export async function runDailyContentGenerationJob(options?: {
@@ -178,11 +173,13 @@ export async function runDailyContentGenerationJob(options?: {
     };
   }
 
+  let primaryProvider: "tokenrouter" | "openrouter" = "tokenrouter";
+  let primaryModel = "";
   let post: IPost;
   try {
     await tracker.startStep("topic_selection");
-    await tracker.startStep("gemini_research");
-    await tracker.startStep("gemini_content");
+    await tracker.startStep("topic_context");
+    await tracker.startStep("text_generation");
 
     // Reuse today's scheduled post if text was already created on an earlier attempt.
     const existingPost = await Post.findOne({
@@ -194,8 +191,9 @@ export async function runDailyContentGenerationJob(options?: {
     });
 
     const aiSettings = await getAISettings();
-    const primaryProvider = aiSettings.primaryTextProvider || "openrouter";
-    const primaryModel = aiSettings.primaryTextModel || aiSettings.textModel || "";
+    const generationConfig = getTextGenerationConfig(aiSettings);
+    primaryProvider = generationConfig.primaryProvider;
+    primaryModel = generationConfig.primaryModel;
 
     const reusedText = Boolean(existingPost);
     post =
@@ -216,15 +214,18 @@ export async function runDailyContentGenerationJob(options?: {
       primaryModel,
       aiProvider: post.aiProvider || primaryProvider,
       aiModel: post.aiModel || primaryModel,
+      aiRequestedModel: post.aiRequestedModel || "",
       usedFallback: Boolean(post.usedFallback),
       fallbackFrom: post.fallbackFrom || null,
+      primaryFailureKind: post.primaryFailureKind || "",
+      primaryFailureReason: post.primaryFailureReason || "",
     });
 
     await tracker.completeStep("topic_selection", "Success", {
-      details: `${post.category} · ${post.topic}`,
+      details: `${post.category} - ${post.topic}`,
     });
     await tracker.completeStep(
-      "gemini_research",
+      "topic_context",
       reusedText ? "Skipped" : "Success",
       {
         details: reusedText
@@ -233,26 +234,65 @@ export async function runDailyContentGenerationJob(options?: {
       }
     );
     await tracker.completeStep(
-      "gemini_content",
+      "text_generation",
       reusedText ? "Skipped" : "Success",
       {
-        details: `${post.title} (${post.aiProvider || primaryProvider}/${post.aiModel || primaryModel}${post.usedFallback ? " · fallback" : ""})`,
+        details: `${post.title} (${post.aiProvider || primaryProvider}/${post.aiModel || primaryModel})`,
       }
     );
   } catch (err) {
     const providerErr = err instanceof TextProviderError ? err : null;
-    const quotaExceeded =
-      providerErr ? (providerErr.kind === "quota" || providerErr.kind === "rate_limit") : (err instanceof GeminiQuotaError || isGeminiQuotaError(err));
-    const classified = classifyExecutionError(err, "gemini");
+    const quotaExceeded = providerErr
+      ? providerErr.kind === "quota" || providerErr.kind === "rate_limit"
+      : false;
+    const classified = classifyExecutionError(err, "tokenrouter");
+    const providerLabel =
+      providerErr?.provider === "openrouter"
+        ? "OpenRouter fallback"
+        : "TokenRouter primary";
+    const bothProvidersFailed = Boolean(
+      providerErr &&
+        providerErr.provider === "openrouter" &&
+        (providerErr.fallbackFailureReason ||
+          providerErr.message.startsWith(
+            "Both TokenRouter primary and OpenRouter fallback failed."
+          ))
+    );
     const message = providerErr
-      ? (providerErr.kind === "auth" || providerErr.kind === "invalid_request"
-          ? `AI provider configuration error (${providerErr.provider}): ${providerErr.message}`
-          : providerErr.message)
+      ? bothProvidersFailed
+        ? providerErr.message
+        : providerErr.kind === "auth" ||
+          providerErr.kind === "invalid_request" ||
+          providerErr.kind === "key_expired" ||
+          providerErr.kind === "ip_not_allowed"
+        ? `${providerLabel} configuration error: ${providerErr.message}`
+        : providerErr.message
       : quotaExceeded
-        ? "AI provider quota/rate limit exceeded. Daily generation stopped safely; no incomplete post was created."
-        : safeErrorMessage(err);
+      ? "AI text generation quota/rate limit exceeded. Daily generation stopped safely; no incomplete post was created."
+      : safeErrorMessage(err);
 
-    await tracker.completeStep("gemini_content", "Failed", { error: message });
+    const primaryFailureKind =
+      providerErr?.primaryFailureKind ||
+      (bothProvidersFailed ? "" : providerErr?.kind || "");
+    const primaryFailureReason =
+      providerErr?.primaryFailureReason ||
+      (providerErr ? providerErr.message : message);
+
+    await tracker
+      .setProviderContext({
+        primaryProvider,
+        primaryModel,
+        aiProvider:
+          providerErr?.provider === "openrouter" ? "openrouter" : "tokenrouter",
+        aiRequestedModel: primaryModel,
+        usedFallback: bothProvidersFailed,
+        fallbackFrom: bothProvidersFailed ? "tokenrouter" : null,
+        primaryFailureKind,
+        primaryFailureReason,
+      })
+      .catch(() => undefined);
+
+    await tracker.completeStep("text_generation", "Failed", { error: message });
     await tracker.skipRemainingSteps("Aborted after content generation failure.");
     await tracker.finish({
       status: "Failed",
@@ -268,8 +308,15 @@ export async function runDailyContentGenerationJob(options?: {
 
     await logActivity({
       action: providerErr
-        ? (providerErr.kind === "auth" || providerErr.kind === "invalid_request" ? "AI_PROVIDER_CONFIG_ERROR" : (quotaExceeded ? "AI_PROVIDER_RATE_LIMITED" : "AI_GENERATION_FAILED"))
-        : (quotaExceeded ? "GEMINI_QUOTA_EXCEEDED" : "DAILY_GENERATION_JOB_FAILED"),
+        ? providerErr.kind === "auth" ||
+          providerErr.kind === "invalid_request" ||
+          providerErr.kind === "key_expired" ||
+          providerErr.kind === "ip_not_allowed"
+          ? "AI_PROVIDER_CONFIG_ERROR"
+          : quotaExceeded
+          ? "AI_PROVIDER_RATE_LIMITED"
+          : "AI_GENERATION_FAILED"
+        : "DAILY_GENERATION_JOB_FAILED",
       description: message,
       status: "error",
       metadata: {
@@ -277,8 +324,11 @@ export async function runDailyContentGenerationJob(options?: {
         uniqueJobKey,
         timeZone,
         executionId: tracker.executionId,
+        primaryProvider,
         provider: providerErr?.provider,
         kind: providerErr?.kind,
+        primaryFailureReason: providerErr?.primaryFailureReason,
+        fallbackFailureReason: providerErr?.fallbackFailureReason,
         detail: quotaExceeded ? undefined : safeErrorMessage(err),
       },
     });
@@ -291,6 +341,8 @@ export async function runDailyContentGenerationJob(options?: {
       post: null,
       imageUrl: undefined,
       quotaExceeded,
+      failureKind: bothProvidersFailed ? "both_failed" : providerErr?.kind || "unknown",
+      failureProvider: classified.provider,
       error: message,
     };
   }
@@ -405,3 +457,5 @@ export async function runDailyContentGenerationJob(options?: {
     };
   }
 }
+
+
