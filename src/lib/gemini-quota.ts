@@ -382,14 +382,12 @@ export async function generateWithGeminiRetry<T>(
         );
     }
 
-    let lastError: unknown;
     for (let attempt = 0; attempt <= maxRetries; attempt += 1) {
         try {
             const result = await request();
             await clearQuotaState();
             return result;
         } catch (error) {
-            lastError = error;
             if (!isGeminiQuotaError(error)) throw error;
 
             const retryAfterMs = getRetryAfterMs(error);

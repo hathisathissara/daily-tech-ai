@@ -17,6 +17,7 @@ import { connection } from "next/server";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { StatCard } from "@/components/dashboard/StatCard";
 import { StatusBadge } from "@/components/dashboard/StatusBadge";
+import { AIEngineCard } from "@/components/dashboard/AIEngineCard";
 import { PerformanceChart } from "@/components/dashboard/PerformanceChart";
 import { PageHeader } from "@/components/layout/PageHeader";
 import { StatCardSkeleton } from "@/components/ui/skeleton";
@@ -63,6 +64,7 @@ async function DashboardContent() {
   await connection();
   const {
     stats,
+    aiEngine,
     nextScheduledPost,
     recentPublished,
     recentActivity,
@@ -137,13 +139,7 @@ async function DashboardContent() {
 
       {/* Service health */}
       <div className="grid gap-4 md:grid-cols-3">
-        <HealthCard
-          icon={Sparkles}
-          label="AI Generation"
-          value="Gemini AI Engine"
-          status={stats.aiStatus}
-          tone="brand"
-        />
+        <AIEngineCard initial={aiEngine} />
         <HealthCard
           icon={Share2}
           label="Facebook Page"

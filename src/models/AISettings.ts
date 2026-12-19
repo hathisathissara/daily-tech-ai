@@ -6,6 +6,8 @@ import {
     type WeeklyTopicSchedule,
 } from "@/lib/topic-constants";
 
+export type TextProviderName = "gemini" | "groq" | "openrouter";
+
 export interface IAISettings extends Document {
   textModel: string;
   imageModel: string;
@@ -21,6 +23,12 @@ export interface IAISettings extends Document {
   imageHeight: number;
   topicMode: TopicSelectionMode;
   weeklySchedule: WeeklyTopicSchedule;
+  // Multi-provider text generation
+  primaryTextProvider: TextProviderName;
+  primaryTextModel: string;
+  fallbackTextProvider: TextProviderName | "none";
+  fallbackTextModel: string;
+  enableFallback: boolean;
   updatedAt: Date;
 }
 
@@ -72,6 +80,28 @@ const AISettingsSchema = new Schema<IAISettings>(
     weeklySchedule: {
       type: Schema.Types.Mixed,
       default: () => ({ ...DEFAULT_WEEKLY_SCHEDULE }),
+    },
+    primaryTextProvider: {
+      type: String,
+      enum: ["gemini", "groq", "openrouter"],
+      default: "openrouter",
+    },
+    primaryTextModel: {
+      type: String,
+      default: "openrouter/free",
+    },
+    fallbackTextProvider: {
+      type: String,
+      enum: ["gemini", "groq", "openrouter", "none"],
+      default: "none",
+    },
+    fallbackTextModel: {
+      type: String,
+      default: "",
+    },
+    enableFallback: {
+      type: Boolean,
+      default: false,
     },
   },
   { timestamps: true }

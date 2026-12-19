@@ -13,6 +13,8 @@ const toneStyles: Record<string, string> = {
     "border-success/20 bg-success/10 text-success",
   active:
     "border-success/20 bg-success/10 text-success",
+  "active (fallback)":
+    "border-warning/25 bg-warning/10 text-warning",
   available:
     "border-success/20 bg-success/10 text-success",
   completed:

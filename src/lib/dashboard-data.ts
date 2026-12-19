@@ -4,17 +4,23 @@ import { FacebookAccount } from "@/models/FacebookAccount";
 import { Automation } from "@/models/Automation";
 import { ActivityLog } from "@/models/ActivityLog";
 import { DailyImageGeneration } from "@/models/DailyImageGeneration";
+import { AISettings } from "@/models/AISettings";
+import { AutomationExecution } from "@/models/AutomationExecution";
+import { TextGenerationLog } from "@/models/TextGenerationLog";
+import { listTextProviders } from "./ai/text-generation";
 import { getColomboDateKey } from "./colombo-time";
 import { getImageUsage } from "./image-usage";
 import { getGeminiQuotaStatus } from "./gemini-quota";
 import {
   ActivityItem,
+  AIEngineStatusPreview,
   DailyMetric,
   DashboardStats,
   GeminiQuotaStatusPreview,
   ImageUsageSummary,
   PublishedPostPreview,
   ScheduledPostPreview,
+  TextProviderType,
 } from "@/types/dashboard";
 
 function getColomboDayBounds() {
@@ -57,6 +63,9 @@ export async function getDashboardOverview() {
     recentPublishedDocs,
     recentActivityDocs,
     recentPostDocs,
+    aiSettingsDoc,
+    latestGenExec,
+    latestTextLog,
   ] = await Promise.all([
     Post.countDocuments(),
     Post.countDocuments({
@@ -86,9 +95,118 @@ export async function getDashboardOverview() {
     })
       .select("status publishedAt updatedAt")
       .lean(),
+    AISettings.findOne().lean(),
+    AutomationExecution.findOne({
+      jobType: { $in: ["generate", "test_run", "publish_test"] },
+      status: { $in: ["Success", "Failed"] },
+    })
+      .sort({ startedAt: -1 })
+      .lean(),
+    TextGenerationLog.findOne({
+      operation: { $in: ["content", "regenerate"] },
+    })
+      .sort({ createdAt: -1 })
+      .lean(),
   ]);
 
   const geminiQuota: GeminiQuotaStatusPreview = await getGeminiQuotaStatus();
+
+  const primaryProvider = ((aiSettingsDoc?.primaryTextProvider as TextProviderType | undefined) ||
+    "openrouter") as TextProviderType;
+  const primaryModel =
+    (aiSettingsDoc?.primaryTextModel as string | undefined) ||
+    (primaryProvider === "gemini"
+      ? (aiSettingsDoc?.textModel as string | undefined) ||
+        process.env.GEMINI_TEXT_MODEL ||
+        "gemini-3.5-flash-lite"
+      : primaryProvider === "groq"
+      ? "openai/gpt-oss-120b"
+      : "openrouter/free");
+
+  const configuredProviders = listTextProviders();
+  const isPrimaryConfigured = Boolean(
+    configuredProviders.find((p) => p.id === primaryProvider)?.configured
+  );
+
+  const execTime = latestGenExec?.startedAt
+    ? new Date(latestGenExec.startedAt).getTime()
+    : 0;
+  const logTime = latestTextLog?.createdAt
+    ? new Date(latestTextLog.createdAt).getTime()
+    : 0;
+
+  let aiEngine: AIEngineStatusPreview;
+  if (execTime >= logTime && latestGenExec) {
+    if (latestGenExec.status === "Failed") {
+      aiEngine = {
+        primaryProvider,
+        primaryModel,
+        activeProvider: (latestGenExec.aiProvider || primaryProvider) as TextProviderType,
+        activeModel: latestGenExec.aiModel || primaryModel,
+        usedFallback: Boolean(latestGenExec.usedFallback),
+        fallbackFrom: (latestGenExec.fallbackFrom as TextProviderType | null) || null,
+        status: "Failed",
+        errorMessage: latestGenExec.errorMessage || "Generation failed.",
+        lastUpdatedAt: new Date(
+          latestGenExec.completedAt || latestGenExec.startedAt
+        ).toISOString(),
+      };
+    } else {
+      const actualProvider = (latestGenExec.aiProvider || primaryProvider) as TextProviderType;
+      const actualModel = latestGenExec.aiModel || primaryModel;
+      const usedFallback = Boolean(latestGenExec.usedFallback);
+      aiEngine = {
+        primaryProvider,
+        primaryModel,
+        activeProvider: actualProvider,
+        activeModel: actualModel,
+        usedFallback,
+        fallbackFrom: (latestGenExec.fallbackFrom as TextProviderType | null) || null,
+        status: usedFallback ? "Active (Fallback)" : "Active",
+        lastUpdatedAt: new Date(
+          latestGenExec.completedAt || latestGenExec.startedAt
+        ).toISOString(),
+      };
+    }
+  } else if (latestTextLog) {
+    if (latestTextLog.status === "error") {
+      aiEngine = {
+        primaryProvider,
+        primaryModel,
+        activeProvider: (latestTextLog.provider as TextProviderType) || primaryProvider,
+        activeModel: latestTextLog.modelName || primaryModel,
+        usedFallback: Boolean(latestTextLog.usedFallback),
+        fallbackFrom: (latestTextLog.fallbackFrom as TextProviderType | null) || null,
+        status: "Failed",
+        errorMessage: latestTextLog.errorMessage || "Generation failed.",
+        lastUpdatedAt: new Date(latestTextLog.createdAt).toISOString(),
+      };
+    } else {
+      const actualProvider = (latestTextLog.provider as TextProviderType) || primaryProvider;
+      const actualModel = latestTextLog.modelName || primaryModel;
+      const usedFallback = Boolean(latestTextLog.usedFallback);
+      aiEngine = {
+        primaryProvider,
+        primaryModel,
+        activeProvider: actualProvider,
+        activeModel: actualModel,
+        usedFallback,
+        fallbackFrom: (latestTextLog.fallbackFrom as TextProviderType | null) || null,
+        status: usedFallback ? "Active (Fallback)" : "Active",
+        lastUpdatedAt: new Date(latestTextLog.createdAt).toISOString(),
+      };
+    }
+  } else {
+    aiEngine = {
+      primaryProvider,
+      primaryModel,
+      activeProvider: primaryProvider,
+      activeModel: primaryModel,
+      usedFallback: false,
+      fallbackFrom: null,
+      status: isPrimaryConfigured ? "Active" : "Not Configured",
+    };
+  }
 
   const stats: DashboardStats = {
     totalPosts,
@@ -97,11 +215,11 @@ export async function getDashboardOverview() {
     scheduledPosts,
     failedPosts,
     aiStatus:
-      geminiQuota.status === "exceeded"
+      aiEngine.status === "Failed"
         ? "Error"
-        : process.env.GEMINI_API_KEY
-        ? "Operational"
-        : "Not Configured",
+        : aiEngine.status === "Not Configured"
+        ? "Not Configured"
+        : "Operational",
     facebookStatus: fbAccount ? "Operational" : "Disconnected",
     automationEnabled: Boolean(automation?.enabled),
   };
@@ -162,7 +280,8 @@ export async function getDashboardOverview() {
   }
 
   for (const p of recentPostDocs) {
-    const refDate = p.status === "Published" && p.publishedAt ? p.publishedAt : p.updatedAt;
+    const refDate =
+      p.status === "Published" && p.publishedAt ? p.publishedAt : p.updatedAt;
     const key = new Date(refDate).toLocaleDateString("en-US", {
       timeZone: "Asia/Colombo",
       month: "short",
@@ -198,13 +317,14 @@ export async function getDashboardOverview() {
       "@cf/black-forest-labs/flux-2-klein-4b",
     generatedAt: todayImageDoc?.generatedAt
       ? new Date(todayImageDoc.generatedAt).toLocaleString("en-US", {
-        timeZone: "Asia/Colombo",
-      })
+          timeZone: "Asia/Colombo",
+        })
       : undefined,
     errorMessage: todayImageDoc?.errorMessage || undefined,
   };
   return {
     stats,
+    aiEngine,
     nextScheduledPost,
     recentPublished,
     recentActivity,
@@ -214,8 +334,3 @@ export async function getDashboardOverview() {
     geminiQuota,
   };
 }
-
-
-
-
-

@@ -3,7 +3,7 @@ import { AutomationJob } from "@/models/AutomationJob";
 import { Automation } from "@/models/Automation";
 import { DailyImageGeneration } from "@/models/DailyImageGeneration";
 import { Post, type IPost } from "@/models/Post";
-import { createGeneratedPostRecord } from "./gemini";
+import { createGeneratedPostRecord, getAISettings } from "./gemini";
 import { ensureSingleDailyImageForPost } from "./daily-image-service";
 import {
   DEFAULT_APP_TIMEZONE,
@@ -15,6 +15,7 @@ import {
   isGeminiQuotaError,
   sanitizeGeminiErrorText,
 } from "./gemini-quota";
+import { TextProviderError } from "./ai/text-generation/errors";
 import { logActivity } from "./activity";
 import {
   ExecutionTracker,
@@ -192,6 +193,10 @@ export async function runDailyContentGenerationJob(options?: {
       ],
     });
 
+    const aiSettings = await getAISettings();
+    const primaryProvider = aiSettings.primaryTextProvider || "openrouter";
+    const primaryModel = aiSettings.primaryTextModel || aiSettings.textModel || "";
+
     const reusedText = Boolean(existingPost);
     post =
       existingPost ||
@@ -205,6 +210,14 @@ export async function runDailyContentGenerationJob(options?: {
       selectedTopic: post.topic,
       selectedCategory: post.category,
       postId: post._id.toString(),
+    });
+    await tracker.setProviderContext({
+      primaryProvider,
+      primaryModel,
+      aiProvider: post.aiProvider || primaryProvider,
+      aiModel: post.aiModel || primaryModel,
+      usedFallback: Boolean(post.usedFallback),
+      fallbackFrom: post.fallbackFrom || null,
     });
 
     await tracker.completeStep("topic_selection", "Success", {
@@ -223,16 +236,21 @@ export async function runDailyContentGenerationJob(options?: {
       "gemini_content",
       reusedText ? "Skipped" : "Success",
       {
-        details: post.title,
+        details: `${post.title} (${post.aiProvider || primaryProvider}/${post.aiModel || primaryModel}${post.usedFallback ? " · fallback" : ""})`,
       }
     );
   } catch (err) {
+    const providerErr = err instanceof TextProviderError ? err : null;
     const quotaExceeded =
-      err instanceof GeminiQuotaError || isGeminiQuotaError(err);
+      providerErr ? (providerErr.kind === "quota" || providerErr.kind === "rate_limit") : (err instanceof GeminiQuotaError || isGeminiQuotaError(err));
     const classified = classifyExecutionError(err, "gemini");
-    const message = quotaExceeded
-      ? "Gemini quota exceeded. Daily generation stopped safely; no incomplete post was created."
-      : safeErrorMessage(err);
+    const message = providerErr
+      ? (providerErr.kind === "auth" || providerErr.kind === "invalid_request"
+          ? `AI provider configuration error (${providerErr.provider}): ${providerErr.message}`
+          : providerErr.message)
+      : quotaExceeded
+        ? "AI provider quota/rate limit exceeded. Daily generation stopped safely; no incomplete post was created."
+        : safeErrorMessage(err);
 
     await tracker.completeStep("gemini_content", "Failed", { error: message });
     await tracker.skipRemainingSteps("Aborted after content generation failure.");
@@ -249,9 +267,9 @@ export async function runDailyContentGenerationJob(options?: {
     await job.save();
 
     await logActivity({
-      action: quotaExceeded
-        ? "GEMINI_QUOTA_EXCEEDED"
-        : "DAILY_GENERATION_JOB_FAILED",
+      action: providerErr
+        ? (providerErr.kind === "auth" || providerErr.kind === "invalid_request" ? "AI_PROVIDER_CONFIG_ERROR" : (quotaExceeded ? "AI_PROVIDER_RATE_LIMITED" : "AI_GENERATION_FAILED"))
+        : (quotaExceeded ? "GEMINI_QUOTA_EXCEEDED" : "DAILY_GENERATION_JOB_FAILED"),
       description: message,
       status: "error",
       metadata: {
@@ -259,6 +277,8 @@ export async function runDailyContentGenerationJob(options?: {
         uniqueJobKey,
         timeZone,
         executionId: tracker.executionId,
+        provider: providerErr?.provider,
+        kind: providerErr?.kind,
         detail: quotaExceeded ? undefined : safeErrorMessage(err),
       },
     });

@@ -243,7 +243,8 @@ export async function runDailyPublishingJob(options?: {
     });
 
     await tracker.startStep("load_scheduled_post");
-    // Find next due Scheduled non-test post with complete content and image
+    // Find next due Scheduled non-test post with complete content and image.
+    // Exclude special-date posts (handled by special-date publisher) to avoid duplicate publishing.
     const post = await Post.findOne({
       isTest: { $ne: true },
       status: "Scheduled",
@@ -251,6 +252,9 @@ export async function runDailyPublishingJob(options?: {
       imageUrl: { $exists: true, $ne: "" },
       title: { $exists: true, $ne: "" },
       caption: { $exists: true, $ne: "" },
+      $and: [
+        { $or: [{ idempotencyKey: { $exists: false } }, { idempotencyKey: null }, { idempotencyKey: { $not: /^special-date-/ } }] },
+      ],
     }).sort({ scheduledAt: 1 });
 
     if (!post) {

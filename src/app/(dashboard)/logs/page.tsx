@@ -176,7 +176,8 @@ export default function ActivityLogsPage() {
                         {log.description}
                       </p>
                       {(Boolean(log.metadata?.category) ||
-                        Boolean(log.metadata?.topic)) && (
+                        Boolean(log.metadata?.topic) ||
+                        Boolean(log.metadata?.provider)) && (
                         <div className="flex flex-wrap items-center gap-1.5 pt-0.5">
                           {typeof log.metadata?.category === "string" && (
                             <span className="rounded-md bg-surface-2 px-2 py-0.5 text-[10px] font-medium text-ink-2 ring-1 ring-line">
@@ -186,6 +187,17 @@ export default function ActivityLogsPage() {
                           {typeof log.metadata?.topic === "string" && (
                             <span className="rounded-md bg-surface-2 px-2 py-0.5 text-[10px] text-ink-3 ring-1 ring-line">
                               Topic: {log.metadata.topic}
+                            </span>
+                          )}
+                          {typeof log.metadata?.provider === "string" && (
+                            <span className="rounded-md bg-surface-2 px-2 py-0.5 font-mono text-[10px] text-ink-2 ring-1 ring-line">
+                              {log.metadata.provider}
+                              {typeof log.metadata?.model === "string"
+                                ? `/${log.metadata.model}`
+                                : typeof log.metadata?.modelName === "string"
+                                ? `/${log.metadata.modelName}`
+                                : ""}
+                              {log.metadata?.usedFallback ? " (Fallback)" : ""}
                             </span>
                           )}
                         </div>

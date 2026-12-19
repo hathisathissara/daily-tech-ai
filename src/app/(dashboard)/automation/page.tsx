@@ -66,6 +66,12 @@ interface ExecutionRow {
   selectedCategory?: string;
   topicSelectionMode?: "weekly" | "random";
   selectionDay?: string;
+  primaryProvider?: "gemini" | "groq" | "openrouter";
+  primaryModel?: string;
+  aiProvider?: "gemini" | "groq" | "openrouter";
+  aiModel?: string;
+  usedFallback?: boolean;
+  fallbackFrom?: "gemini" | "groq" | "openrouter" | null;
   steps: ExecutionStep[];
   startedAt: string;
   completedAt?: string | null;
@@ -510,6 +516,13 @@ export default function AutomationPage() {
                           Test
                         </span>
                       )}
+                      {exec.aiProvider && (
+                        <span className="rounded bg-canvas px-1.5 py-0.5 font-mono text-[10px] text-ink-2 ring-1 ring-line">
+                          {exec.aiProvider}
+                          {exec.aiModel ? `/${exec.aiModel}` : ""}
+                          {exec.usedFallback ? " (Fallback)" : ""}
+                        </span>
+                      )}
                       {exec.errorProvider && (
                         <span className="rounded bg-danger/10 px-1.5 py-0.5 text-[10px] font-medium text-danger">
                           {exec.errorProvider}
@@ -657,6 +670,20 @@ export default function AutomationPage() {
                     {selectedExecution.selectedTopic || "—"}
                   </span>
                 </div>
+                {selectedExecution.aiProvider && (
+                  <div className="sm:col-span-2">
+                    <span className="text-ink-3">AI Engine Used:</span>{" "}
+                    <span className="font-mono text-ink">
+                      {selectedExecution.aiProvider}
+                      {selectedExecution.aiModel
+                        ? ` / ${selectedExecution.aiModel}`
+                        : ""}
+                      {selectedExecution.usedFallback
+                        ? ` (Fallback from ${selectedExecution.fallbackFrom || selectedExecution.primaryProvider || "primary"})`
+                        : ""}
+                    </span>
+                  </div>
+                )}
                 <div>
                   <span className="text-ink-3">Started:</span>{" "}
                   <span className="text-ink">

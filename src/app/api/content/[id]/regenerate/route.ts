@@ -1,4 +1,4 @@
-import { NextRequest, NextResponse } from "next/server";
+﻿import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import { requireAdmin } from "@/lib/auth";
 import { connectDB } from "@/lib/mongodb";
@@ -12,6 +12,7 @@ import {
   isGeminiQuotaError,
   sanitizeGeminiErrorText,
 } from "@/lib/gemini-quota";
+import { TextProviderError } from "@/lib/ai/text-generation/errors";
 
 const regenSchema = z.object({
   mode: z.enum(["caption", "full"]).default("caption"),
@@ -60,6 +61,16 @@ export async function POST(
     if (error instanceof Error && error.message === "UNAUTHORIZED") {
       return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
     }
+
+    if (error instanceof TextProviderError) {
+      const status =
+        error.kind === "rate_limit" || error.kind === "quota" ? 429
+        : error.kind === "auth" || error.kind === "invalid_request" ? 400
+        : error.kind === "unavailable" || error.kind === "network" || error.kind === "timeout" ? 503
+        : 500;
+      return NextResponse.json({ error: error.message, provider: error.provider, kind: error.kind }, { status });
+    }
+
     const quotaExceeded =
       error instanceof GeminiQuotaError || isGeminiQuotaError(error);
     const message = quotaExceeded

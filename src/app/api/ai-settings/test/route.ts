@@ -1,69 +1,56 @@
-import { NextResponse } from "next/server";
-import { GoogleGenAI } from "@google/genai";
+import { NextRequest, NextResponse } from "next/server";
+import { z } from "zod";
 import { requireAdmin } from "@/lib/auth";
-import { connectDB } from "@/lib/mongodb";
-import { AISettings } from "@/models/AISettings";
-import {
-  isGeminiQuotaBlocked,
-  isGeminiQuotaError,
-  sanitizeGeminiErrorText,
-} from "@/lib/gemini-quota";
+import { testTextProviderConnection, getAISettings } from "@/lib/gemini";
+import { getTextProvider } from "@/lib/ai/text-generation";
+import { TextProviderError } from "@/lib/ai/text-generation/errors";
 
-export async function POST() {
+const bodySchema = z.object({
+  provider: z.enum(["gemini", "groq", "openrouter"]).default("gemini"),
+  model: z.string().min(1).optional(),
+});
+
+export async function POST(request: NextRequest) {
   try {
     await requireAdmin();
-    const apiKey = process.env.GEMINI_API_KEY;
-    if (!apiKey) {
+    const body = await request.json().catch(() => ({}));
+    const parsed = bodySchema.safeParse(body);
+    if (!parsed.success) {
+      return NextResponse.json({ ok: false, error: "Invalid test request." }, { status: 400 });
+    }
+
+    const settings = await getAISettings();
+    const provider = parsed.data.provider;
+    const model =
+      parsed.data.model ||
+      (provider === settings.primaryTextProvider
+        ? settings.primaryTextModel || settings.textModel
+        : provider === settings.fallbackTextProvider
+          ? settings.fallbackTextModel
+          : provider === "gemini"
+            ? (process.env.GEMINI_TEXT_MODEL || "gemini-3.5-flash-lite")
+            : provider === "groq"
+              ? "openai/gpt-oss-120b"
+              : "openrouter/free");
+
+    const p = getTextProvider(provider);
+    if (!p.isConfigured()) {
       return NextResponse.json(
-        { ok: false, error: "GEMINI_API_KEY is not configured." },
+        { ok: false, provider, model, error: `${p.envKey} is not configured.` },
         { status: 400 }
       );
     }
 
-    const quota = await isGeminiQuotaBlocked();
-    if (quota.blocked) {
-      return NextResponse.json(
-        {
-          ok: false,
-          error:
-            "Gemini quota is currently marked as exhausted for this API key.",
-        },
-        { status: 429 }
-      );
-    }
-
-    await connectDB();
-    const settings = await AISettings.findOne().select("textModel").lean();
-    const model =
-      settings?.textModel ||
-      process.env.GEMINI_TEXT_MODEL ||
-      "gemini-3.5-flash-lite";
-
-    const ai = new GoogleGenAI({ apiKey });
-    const response = await ai.models.generateContent({
-      model,
-      contents: "Reply with OK.",
-    });
-
-    const text = (response.text ?? "").trim();
-    return NextResponse.json({
-      ok: true,
-      model,
-      message: text
-        ? `Connected to ${model} successfully.`
-        : `Connected to ${model}.`,
-    });
+    const result = await testTextProviderConnection(provider, model);
+    return NextResponse.json({ ok: true, provider, model: result.model, message: result.message });
   } catch (error) {
     if (error instanceof Error && error.message === "UNAUTHORIZED") {
       return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
     }
-    const quotaErr = isGeminiQuotaError(error);
-    const message = sanitizeGeminiErrorText(
-      error instanceof Error ? error.message : "Gemini connection test failed."
-    );
-    return NextResponse.json(
-      { ok: false, error: message },
-      { status: quotaErr ? 429 : 500 }
-    );
+    const err = error instanceof TextProviderError ? error : null;
+    const message = err?.message || (error instanceof Error ? error.message : "Provider connection test failed.");
+
+    const status = err?.kind === "rate_limit" || err?.kind === "quota" ? 429 : err?.kind === "auth" ? 400 : 500;
+    return NextResponse.json({ ok: false, error: message }, { status });
   }
 }

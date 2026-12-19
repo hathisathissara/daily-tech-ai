@@ -1,4 +1,3 @@
-import { GoogleGenAI } from "@google/genai";
 import { z } from "zod";
 import { connectDB } from "./mongodb";
 import { AISettings, IAISettings } from "@/models/AISettings";
@@ -6,12 +5,16 @@ import { Post } from "@/models/Post";
 import { Topic } from "@/models/Topic";
 import { logActivity } from "./activity";
 import {
-    generateWithGeminiRetry,
     isGeminiQuotaError,
     sanitizeGeminiErrorText,
 } from "./gemini-quota";
 import { resolveTopicForGeneration } from "./topic-selection";
 import type { DayOfWeek, TopicSelectionMode } from "./topic-constants";
+import { generateTextWithFallback, getTextProvider, listTextProviders } from "./ai/text-generation";
+import { generateGeminiGroundedText } from "./ai/providers/gemini";
+import { TextProviderError, isConfigError, redactSecrets } from "./ai/text-generation/errors";
+import type { TextProviderId } from "./ai/text-generation/types";
+import { MAX_IMAGE_PROMPT_CHARS, normalizeGeneratedImagePrompt } from "./image-prompt";
 
 const generatedPostSchema = z.object({
   title: z.string().min(8).max(140),
@@ -28,6 +31,10 @@ export type GeneratedPostPayload = z.infer<typeof generatedPostSchema> & {
   selectedTopicId?: string;
   topicSelectionMode: TopicSelectionMode;
   selectionDay?: DayOfWeek;
+  provider?: TextProviderId;
+  model?: string;
+  usedFallback?: boolean;
+  fallbackFrom?: TextProviderId;
 };
 
 const EMOJI_PATTERN =
@@ -46,7 +53,28 @@ function isValidTitle(title: string): boolean {
 function normalizeGeneratedPayload(
   parsedJson: unknown
 ): z.infer<typeof generatedPostSchema> {
-  const validated = generatedPostSchema.parse(parsedJson);
+  const source = (parsedJson && typeof parsedJson === "object") ? { ...(parsedJson as Record<string, unknown>) } : parsedJson;
+  if (source && typeof source === "object") {
+    const rec = source as Record<string, unknown>;
+    const rawPrompt = rec.imagePrompt;
+    const normalizedPrompt = normalizeGeneratedImagePrompt(rawPrompt, MAX_IMAGE_PROMPT_CHARS);
+    rec.imagePrompt = normalizedPrompt;
+    const originalLength = typeof rawPrompt === "string" ? rawPrompt.length : 0;
+    const logPayload = {
+      originalLength,
+      finalLength: normalizedPrompt.length,
+      max: MAX_IMAGE_PROMPT_CHARS,
+      hadValue: typeof rawPrompt === "string" && rawPrompt.trim().length > 0,
+      compacted: originalLength > MAX_IMAGE_PROMPT_CHARS,
+    };
+    if (originalLength > MAX_IMAGE_PROMPT_CHARS) {
+      console.warn("[image-prompt] generated prompt exceeded limit; compacted", logPayload);
+    } else {
+      console.info("[image-prompt] normalized generated prompt", logPayload);
+    }
+  }
+
+  const validated = generatedPostSchema.parse(source);
 
   let title = validated.title.trim().replace(/\s+/g, " ");
   if (!isValidTitle(title)) {
@@ -59,15 +87,9 @@ function normalizeGeneratedPayload(
     caption = caption.slice(title.length).trim().replace(/^[,:;.\-\s]+/, "");
   }
 
-  return { ...validated, title, caption };
-}
+  const imagePrompt = normalizeGeneratedImagePrompt(validated.imagePrompt, MAX_IMAGE_PROMPT_CHARS);
 
-function getGeminiClient(): GoogleGenAI {
-  const apiKey = process.env.GEMINI_API_KEY;
-  if (!apiKey) {
-    throw new Error("GEMINI_API_KEY is not configured in environment variables.");
-  }
-  return new GoogleGenAI({ apiKey });
+  return { ...validated, title, caption, imagePrompt };
 }
 
 export async function getAISettings(): Promise<IAISettings> {
@@ -76,6 +98,34 @@ export async function getAISettings(): Promise<IAISettings> {
   if (!settings) {
     settings = await AISettings.create({});
   }
+  // Backward-compatible defaults for older documents
+  let dirty = false;
+  const doc = settings as unknown as {
+    primaryTextProvider?: TextProviderId;
+    primaryTextModel?: string;
+    fallbackTextProvider?: TextProviderId | "none";
+    fallbackTextModel?: string;
+    enableFallback?: boolean;
+    textModel?: string;
+  };
+  // Backward-compatible defaults for older documents ONLY.
+  // IMPORTANT: do not overwrite explicit user-saved settings.
+  if (!doc.primaryTextProvider) { doc.primaryTextProvider = DEFAULT_TEXT_PROVIDER; dirty = true; }
+  if (!doc.primaryTextModel) {
+    doc.primaryTextModel = doc.primaryTextProvider === "gemini"
+      ? (doc.textModel || DEFAULT_TEXT_MODELS.gemini)
+      : DEFAULT_TEXT_MODELS[doc.primaryTextProvider];
+    dirty = true;
+  }
+  if (doc.fallbackTextProvider === undefined || doc.fallbackTextProvider === null) { doc.fallbackTextProvider = "none"; dirty = true; }
+  if (doc.fallbackTextModel === undefined || doc.fallbackTextModel === null) { doc.fallbackTextModel = ""; dirty = true; }
+  if (typeof doc.enableFallback !== "boolean") { doc.enableFallback = false; dirty = true; }
+  // Keep legacy textModel in sync when primary is gemini.
+  if (doc.primaryTextProvider === "gemini" && doc.primaryTextModel && doc.textModel !== doc.primaryTextModel) {
+    doc.textModel = doc.primaryTextModel;
+    dirty = true;
+  }
+  if (dirty) await settings.save();
   return settings;
 }
 
@@ -89,7 +139,7 @@ function extractJsonFromText(raw: string): unknown {
   const firstBrace = cleaned.indexOf("{");
   const lastBrace = cleaned.lastIndexOf("}");
   if (firstBrace === -1 || lastBrace === -1) {
-    throw new Error("Gemini response did not contain a valid JSON object.");
+    throw new Error("AI response did not contain a valid JSON object.");
   }
   return JSON.parse(cleaned.slice(firstBrace, lastBrace + 1));
 }
@@ -102,6 +152,47 @@ function normalizeHashtags(tags: string[], maxCount: number): string[] {
   return Array.from(new Set(normalized)).slice(0, maxCount);
 }
 
+export function getTextProviderStatus() {
+  return listTextProviders();
+}
+
+export async function testTextProviderConnection(provider: TextProviderId, model: string) {
+  const p = getTextProvider(provider);
+  if (!p.isConfigured()) {
+    throw new TextProviderError({ provider, message: `${p.envKey} is not configured.`, retryable: false, kind: "auth" });
+  }
+  const started = Date.now();
+  const result = await p.testConnection(model);
+  await logActivity({
+    action: "AI_PROVIDER_TEST_SUCCESS",
+    description: `${provider} connection test succeeded (${model}).`,
+    status: "success",
+    metadata: { provider, model, durationMs: Date.now() - started },
+  });
+  return result;
+}
+
+export const DEFAULT_TEXT_PROVIDER: TextProviderId = "openrouter";
+export const DEFAULT_TEXT_MODELS: Record<TextProviderId, string> = {
+  gemini: process.env.GEMINI_TEXT_MODEL || "gemini-3.5-flash-lite",
+  groq: "openai/gpt-oss-120b",
+  openrouter: "openrouter/free",
+};
+
+function resolveProviderConfig(settings: IAISettings) {
+  const primaryProvider = (settings.primaryTextProvider || DEFAULT_TEXT_PROVIDER) as TextProviderId;
+  const primaryModel = settings.primaryTextModel || (primaryProvider === "gemini" ? settings.textModel : "") || DEFAULT_TEXT_MODELS[primaryProvider];
+  const fallbackProvider = (settings.fallbackTextProvider || "none") as TextProviderId | "none";
+  const fallbackModel = settings.fallbackTextModel || (fallbackProvider !== "none" ? DEFAULT_TEXT_MODELS[fallbackProvider] : "");
+  return {
+    primaryProvider,
+    primaryModel,
+    fallbackProvider,
+    fallbackModel,
+    enableFallback: Boolean(settings.enableFallback && fallbackProvider !== "none"),
+  };
+}
+
 export async function generateTechPostWithGemini(options?: {
   category?: string;
   customTopic?: string;
@@ -109,7 +200,7 @@ export async function generateTechPostWithGemini(options?: {
 }): Promise<GeneratedPostPayload> {
   await connectDB();
   const settings = await getAISettings();
-  const ai = getGeminiClient();
+  const providerConfig = resolveProviderConfig(settings);
 
   const topicSelection = await resolveTopicForGeneration({
     category: options?.category,
@@ -171,10 +262,13 @@ export async function generateTechPostWithGemini(options?: {
   let isEvergreen = false;
   let researchSummary = "";
 
-  // Step 1: Web Research with Google Search Grounding (if enabled)
+  // Step 1: Web Research. Preserve existing Gemini Google Search grounding.
+  // If primary provider is Gemini and web research is enabled, use Gemini grounding.
+  // If primary is not Gemini, we skip grounding (no automatic Gemini replacement) and generate evergreen/contextual content.
   if (settings.useWebResearch) {
-    try {
-      const researchPrompt = `
+    if (providerConfig.primaryProvider === "gemini") {
+      try {
+        const researchPrompt = `
 You are a senior technology researcher for "Daily Tech AI".
 ${topicInstruction}
 
@@ -185,60 +279,49 @@ Find a real, verifiable, and engaging technology story or insight.
 Summarize the verified facts clearly in 4-6 bullet points. Do NOT invent any statistics or unverified claims.
 If no reliable current news can be verified, state "FALLBACK_EVERGREEN" and provide an evergreen educational technology topic summary instead.
 `;
-
-      const researchResponse = await generateWithGeminiRetry(
-        "research",
-        () =>
-          ai.models.generateContent({
-            model: settings.textModel,
-            contents: researchPrompt,
-            config: {
-              tools: [{ googleSearch: {} }],
-            },
-          }),
-        { maxRetries: 1 }
-      );
-
-      researchSummary = researchResponse.text ?? "";
-
-      const chunks =
-        researchResponse.candidates?.[0]?.groundingMetadata?.groundingChunks ??
-        [];
-      sourceUrls = Array.from(
-        new Set(
-          chunks
-            .map((c) => c.web?.uri)
-            .filter((uri): uri is string => Boolean(uri && uri.startsWith("http")))
-        )
-      ).slice(0, 5);
-
-      if (
-        researchSummary.includes("FALLBACK_EVERGREEN") ||
-        sourceUrls.length === 0
-      ) {
-        isEvergreen = true;
-      }
-    } catch (err) {
-      if (isGeminiQuotaError(err)) {
-        // Quota exhaustion during research must gracefully fall back to the
-        // existing evergreen content generation workflow.
-        researchSummary = "";
-        sourceUrls = [];
-        isEvergreen = true;
+        const research = await generateGeminiGroundedText({ model: providerConfig.primaryModel, prompt: researchPrompt });
+        researchSummary = research.text;
+        sourceUrls = research.sourceUrls;
+        if (researchSummary.includes("FALLBACK_EVERGREEN") || sourceUrls.length === 0) {
+          isEvergreen = true;
+        }
         await logActivity({
-          action: "GEMINI_RESEARCH_FALLBACK",
-          description:
-            "Web research hit a Gemini quota limit; continued with evergreen content generation.",
-          status: "warning",
-          metadata: { category: selectedCategory },
+          action: "AI_TEXT_RESEARCH_SUCCESS",
+          description: `Gemini grounded research completed (${sourceUrls.length} source(s)).`,
+          status: "success",
+          metadata: { provider: "gemini", model: providerConfig.primaryModel, durationMs: research.durationMs, sourceCount: sourceUrls.length },
         });
-      } else {
-        console.warn(
-          "Web research failed, falling back to evergreen:",
-          sanitizeGeminiErrorText(err instanceof Error ? err.message : String(err))
-        );
-        isEvergreen = true;
+      } catch (err) {
+        // Preserve existing behavior: quota/rate/network issues fall back to evergreen generation.
+        const msg = redactSecrets(err instanceof Error ? err.message : String(err));
+        if (isGeminiQuotaError(err) || (err instanceof TextProviderError && err.retryable)) {
+          researchSummary = "";
+          sourceUrls = [];
+          isEvergreen = true;
+          await logActivity({
+            action: "GEMINI_RESEARCH_FALLBACK",
+            description: "Web research failed with a retryable provider/quota issue; continued with evergreen content generation.",
+            status: "warning",
+            metadata: { category: selectedCategory, provider: "gemini", detail: msg },
+          });
+        } else {
+          // Config/auth errors should surface.
+          if (err instanceof TextProviderError && isConfigError(err)) throw err;
+          console.warn("Web research failed, falling back to evergreen:", sanitizeGeminiErrorText(msg));
+          isEvergreen = true;
+        }
       }
+    } else {
+      // No Gemini grounding for non-Gemini primary providers; keep existing Gemini research feature intact by not faking it.
+      isEvergreen = true;
+      researchSummary = "";
+      sourceUrls = [];
+      await logActivity({
+        action: "AI_RESEARCH_SKIPPED",
+        description: `Web research grounding skipped because primary provider is ${providerConfig.primaryProvider}; Gemini grounding remains available when Gemini is primary.`,
+        status: "info",
+        metadata: { provider: providerConfig.primaryProvider },
+      });
     }
   } else {
     isEvergreen = true;
@@ -269,6 +352,7 @@ Rules:
 - The caption must NOT include hashtags at the end.
 - Original writing only (never copy articles verbatim). No misleading claims or invented statistics.
 - For "imagePrompt": describe a 4:5 portrait BACKGROUND scene only in this style: "${settings.imageStyle}". The scene should visually represent the topic with a premium dark technology editorial mood, cyan/neon-blue accents, and clear negative space in the lower third for a headline overlay added later. Do NOT include any text, letters, words, numbers, typography, captions, labels, UI, logos, watermarks, or copyrighted brand assets in the image.
+- "imagePrompt" must be concise and MUST be <= 700 characters total.
 
 Return ONLY valid JSON matching this exact structure:
 {
@@ -281,15 +365,17 @@ Return ONLY valid JSON matching this exact structure:
 }
 `;
 
-  const genResponse = await generateWithGeminiRetry("content", () =>
-    ai.models.generateContent({
-      model: settings.textModel,
-      contents: generationPrompt,
-    })
-  );
+  const gen = await generateTextWithFallback({
+    primaryProvider: providerConfig.primaryProvider,
+    primaryModel: providerConfig.primaryModel,
+    fallbackProvider: providerConfig.fallbackProvider,
+    fallbackModel: providerConfig.fallbackModel,
+    enableFallback: providerConfig.enableFallback,
+    operation: "content",
+    request: { prompt: generationPrompt, jsonMode: true, temperature: 0.7 },
+  });
 
-  const rawText = genResponse.text ?? "";
-  const parsedJson = extractJsonFromText(rawText);
+  const parsedJson = extractJsonFromText(gen.text);
   const validated = normalizeGeneratedPayload(parsedJson);
 
   return {
@@ -300,6 +386,10 @@ Return ONLY valid JSON matching this exact structure:
     selectedTopicId: topicSelection.selectedTopicId,
     topicSelectionMode: topicSelection.mode,
     selectionDay: topicSelection.day,
+    provider: gen.provider,
+    model: gen.model,
+    usedFallback: gen.usedFallback,
+    fallbackFrom: gen.fallbackFrom,
   };
 }
 
@@ -334,6 +424,10 @@ export async function createGeneratedPostRecord(options?: {
       scheduledAt: options?.scheduledAt ?? null,
       generatedAt: new Date(),
       idempotencyKey: options?.idempotencyKey,
+      aiProvider: generated.provider,
+      aiModel: generated.model,
+      usedFallback: Boolean(generated.usedFallback),
+      fallbackFrom: generated.fallbackFrom || null,
     });
   } catch (error) {
     if (
@@ -377,7 +471,7 @@ export async function createGeneratedPostRecord(options?: {
     action: "AI_CONTENT_GENERATED",
     description: `Generated ${
       generated.isEvergreen ? "evergreen" : "researched"
-    } post: "${generated.title}" (${generated.category} · ${generated.topic})`,
+    } post: "${generated.title}" (${generated.category} - ${generated.topic}) via ${generated.provider}${generated.usedFallback ? ` (fallback from ${generated.fallbackFrom})` : ""}`,
     status: "success",
     metadata: {
       postId: post._id.toString(),
@@ -386,6 +480,10 @@ export async function createGeneratedPostRecord(options?: {
       topicSelectionMode: generated.topicSelectionMode,
       selectionDay: generated.selectionDay,
       sourcesCount: generated.sourceUrls.length,
+      provider: generated.provider,
+      model: generated.model,
+      usedFallback: Boolean(generated.usedFallback),
+      fallbackFrom: generated.fallbackFrom || null,
     },
   });
 
@@ -398,7 +496,7 @@ export async function regeneratePostCaption(postId: string) {
   if (!post) throw new Error("Post not found.");
 
   const settings = await getAISettings();
-  const ai = getGeminiClient();
+  const providerConfig = resolveProviderConfig(settings);
 
   const prompt = `
 Rewrite the Facebook caption and hashtags for this technology post.
@@ -422,14 +520,17 @@ Return ONLY valid JSON:
 }
 `;
 
-  const response = await generateWithGeminiRetry("regenerate", () =>
-    ai.models.generateContent({
-      model: settings.textModel,
-      contents: prompt,
-    })
-  );
+  const gen = await generateTextWithFallback({
+    primaryProvider: providerConfig.primaryProvider,
+    primaryModel: providerConfig.primaryModel,
+    fallbackProvider: providerConfig.fallbackProvider,
+    fallbackModel: providerConfig.fallbackModel,
+    enableFallback: providerConfig.enableFallback,
+    operation: "regenerate",
+    request: { prompt, jsonMode: true, temperature: 0.7 },
+  });
 
-  const parsed = extractJsonFromText(response.text ?? "") as {
+  const parsed = extractJsonFromText(gen.text) as {
     caption: string;
     hashtags: string[];
   };
@@ -444,9 +545,9 @@ Return ONLY valid JSON:
 
   await logActivity({
     action: "AI_CAPTION_REGENERATED",
-    description: `Regenerated caption for "${post.title}"`,
+    description: `Regenerated caption for "${post.title}" via ${gen.provider}${gen.usedFallback ? ` (fallback from ${gen.fallbackFrom})` : ""}`,
     status: "info",
-    metadata: { postId: post._id.toString() },
+    metadata: { postId: post._id.toString(), provider: gen.provider, model: gen.model, usedFallback: Boolean(gen.usedFallback) },
   });
 
   return post;

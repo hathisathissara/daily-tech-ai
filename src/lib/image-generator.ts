@@ -1,6 +1,7 @@
 import { uploadPostImageToCloudinary } from "./cloudinary";
 import { overlayHeadlineOnImage } from "./image-compositor";
 import { DEFAULT_IMAGE_MODEL } from "./image-models";
+import { compactImagePrompt, MAX_IMAGE_PROMPT_CHARS, normalizeWhitespace } from "./image-prompt";
 
 export function isCloudflareConfigured(): boolean {
   return Boolean(
@@ -22,9 +23,6 @@ export interface CloudflareImageError extends Error {
   operation?: CloudflareImageOperation;
 }
 
-const NO_TEXT_DIRECTIVE =
-  "No text, no letters, no words, no numbers, no typography, no captions, no labels, no watermarks, no logos, no brand marks, no UI screenshots with readable text.";
-
 /**
  * Builds a background-only prompt. The published headline is added separately
  * via Sharp+SVG, so the image model must never render text itself.
@@ -37,19 +35,30 @@ export function buildCloudflareTechPrompt(
   _title?: string,
   dimensions?: ImageDimensions
 ): string {
-  const style =
-    styleDirective ||
-    "dark cinematic technology editorial background, black and charcoal tones with subtle cyan and neon-blue accent lighting, realistic 3D elements, professional studio lighting, premium depth and atmosphere";
-
   const normalized = dimensions
     ? normalizeDimensions(dimensions.width, dimensions.height)
     : null;
   const framing = normalized
-    ? `${normalized.width}x${normalized.height} composition`
-    : "Vertical 4:5 portrait composition";
+    ? `Vertical 4:5 composition (${normalized.width}x${normalized.height}) with clear lower-third negative space for a headline overlay.`
+    : "Vertical 4:5 composition with clear lower-third negative space for a headline overlay.";
 
-  return `Background scene only: ${topicPrompt}. ${style}. ${framing}. Clean visual scene with clear negative space in the lower third for a headline overlay added later. ${NO_TEXT_DIRECTIVE}`;
+  const compacted = compactImagePrompt({
+    subject: normalizeWhitespace(topicPrompt),
+    styleDirective: normalizeWhitespace(styleDirective || "") || "Dark cinematic technology editorial background, realistic 3D elements, premium studio depth.",
+    composition: framing,
+    atmosphere: "Subtle cyan and neon-blue accent lighting, clean premium tech atmosphere.",
+    maxChars: MAX_IMAGE_PROMPT_CHARS,
+  });
+
+  const finalPrompt = compacted.length > MAX_IMAGE_PROMPT_CHARS
+    ? compactImagePrompt({ subject: normalizeWhitespace(topicPrompt), styleDirective: normalizeWhitespace(styleDirective || ""), composition: framing, atmosphere: "Subtle cyan and neon-blue accent lighting.", maxChars: MAX_IMAGE_PROMPT_CHARS })
+    : compacted;
+  const safePrompt = finalPrompt.length > MAX_IMAGE_PROMPT_CHARS ? finalPrompt.slice(0, finalPrompt.lastIndexOf(" ", MAX_IMAGE_PROMPT_CHARS)) : finalPrompt;
+  console.info("[image-prompt] built cloudflare prompt", { length: safePrompt.length, max: MAX_IMAGE_PROMPT_CHARS });
+  return safePrompt;
 }
+
+const EDIT_NO_TEXT_DIRECTIVE = "No text, no letters, no words, no numbers, no typography, no captions, no labels, no watermarks, no logos, no brand marks, no UI screenshots with readable text.";
 
 export function buildImageEditPrompt(
   editPrompt: string,
@@ -59,7 +68,7 @@ export function buildImageEditPrompt(
   const preserve = preserveOriginal
     ? " Preserve the main subjects, objects, composition, and important details of the original image unless the instruction explicitly asks to change them."
     : "";
-  return `${base}. ${preserve} ${NO_TEXT_DIRECTIVE}`;
+  return `${base}. ${preserve} ${EDIT_NO_TEXT_DIRECTIVE}`;
 }
 
 export function normalizeDimensions(

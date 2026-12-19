@@ -16,11 +16,12 @@ import {
   getZonedDateTime,
 } from "./colombo-time";
 import { isGeminiQuotaError, sanitizeGeminiErrorText } from "./gemini-quota";
+import { TextProviderError, redactSecrets } from "./ai/text-generation/errors";
 
 export const GENERATION_STEPS: Array<{ name: string; label: string }> = [
   { name: "topic_selection", label: "Topic Selection" },
-  { name: "gemini_research", label: "Gemini Web Research" },
-  { name: "gemini_content", label: "Gemini Content Generation" },
+  { name: "gemini_research", label: "Web Research / Context" },
+  { name: "gemini_content", label: "AI Content Generation" },
   { name: "image_generation", label: "Cloudflare Image Generation" },
   { name: "image_optimization", label: "Sharp WebP Optimization" },
   { name: "cloudinary_upload", label: "Cloudinary Upload" },
@@ -43,12 +44,20 @@ export function classifyExecutionError(
   details: string;
 } {
   const raw = err instanceof Error ? err.message : String(err);
-  const sanitized = sanitizeGeminiErrorText(raw).slice(0, 1000);
+  const sanitized = redactSecrets(sanitizeGeminiErrorText(raw)).slice(0, 1000);
   const lower = sanitized.toLowerCase();
 
   let provider = fallbackProvider;
-  if (isGeminiQuotaError(err) || lower.includes("gemini")) {
+  if (err instanceof TextProviderError) {
+    if (err.provider === "groq" || err.provider === "openrouter" || err.provider === "gemini") {
+      provider = err.provider;
+    }
+  } else if (isGeminiQuotaError(err) || lower.includes("gemini")) {
     provider = "gemini";
+  } else if (lower.includes("groq")) {
+    provider = "groq";
+  } else if (lower.includes("openrouter")) {
+    provider = "openrouter";
   } else if (
     lower.includes("cloudflare") ||
     lower.includes("workers ai") ||
@@ -73,7 +82,7 @@ export function classifyExecutionError(
     message: sanitized || "Unexpected automation error.",
     details:
       err instanceof Error && err.stack
-        ? sanitizeGeminiErrorText(err.stack).slice(0, 1200)
+        ? redactSecrets(sanitizeGeminiErrorText(err.stack)).slice(0, 1200)
         : sanitized,
   };
 }
@@ -150,6 +159,35 @@ export class ExecutionTracker {
     }
     if (ctx.postId) {
       this.doc.postId = new mongoose.Types.ObjectId(ctx.postId);
+    }
+    await this.doc.save();
+  }
+
+  async setProviderContext(ctx: {
+    primaryProvider?: "gemini" | "groq" | "openrouter";
+    primaryModel?: string;
+    aiProvider?: "gemini" | "groq" | "openrouter";
+    aiModel?: string;
+    usedFallback?: boolean;
+    fallbackFrom?: "gemini" | "groq" | "openrouter" | null;
+  }) {
+    if (ctx.primaryProvider !== undefined) {
+      this.doc.primaryProvider = ctx.primaryProvider;
+    }
+    if (ctx.primaryModel !== undefined) {
+      this.doc.primaryModel = ctx.primaryModel;
+    }
+    if (ctx.aiProvider !== undefined) {
+      this.doc.aiProvider = ctx.aiProvider;
+    }
+    if (ctx.aiModel !== undefined) {
+      this.doc.aiModel = ctx.aiModel;
+    }
+    if (ctx.usedFallback !== undefined) {
+      this.doc.usedFallback = ctx.usedFallback;
+    }
+    if (ctx.fallbackFrom !== undefined) {
+      this.doc.fallbackFrom = ctx.fallbackFrom;
     }
     await this.doc.save();
   }

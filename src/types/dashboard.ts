@@ -13,6 +13,20 @@ export type ServiceHealth =
   | "Error"
   | "Disabled";
 
+export type TextProviderType = "gemini" | "groq" | "openrouter";
+
+export interface AIEngineStatusPreview {
+  primaryProvider: TextProviderType;
+  primaryModel: string;
+  activeProvider: TextProviderType;
+  activeModel: string;
+  usedFallback: boolean;
+  fallbackFrom?: TextProviderType | null;
+  status: "Active" | "Active (Fallback)" | "Failed" | "Not Configured";
+  errorMessage?: string;
+  lastUpdatedAt?: string;
+}
+
 export interface DashboardStats {
   totalPosts: number;
   publishedThisMonth: number;

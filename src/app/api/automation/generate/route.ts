@@ -7,6 +7,7 @@ import {
     GeminiQuotaError,
     isGeminiQuotaError,
 } from "@/lib/gemini-quota";
+import { processDueSpecialDateGenerations } from "@/lib/special-dates";
 
 function isAuthorizedCron(request: NextRequest): boolean {
     const secret = process.env.CRON_SECRET;
@@ -23,6 +24,10 @@ async function handleGenerate(request: NextRequest) {
     }
 
     try {
+        // Special-date generation runs independently (per-date enabled flag) so it still works
+        // even when regular daily automation is disabled.
+        const specialDates = await processDueSpecialDateGenerations({ triggerType: cronOk ? "Scheduled" : "Manual" }).catch((e) => ({ checked: 0, generated: 0, errors: [e instanceof Error ? e.message : String(e)] }));
+
         if (cronOk) {
             await connectDB();
             const automation = await Automation.findOne();
@@ -30,6 +35,7 @@ async function handleGenerate(request: NextRequest) {
                 return NextResponse.json({
                     skipped: true,
                     reason: "Automation is disabled.",
+                    specialDates,
                 });
             }
         }
@@ -45,6 +51,7 @@ async function handleGenerate(request: NextRequest) {
                 {
                     success: false,
                     ...result,
+                    specialDates,
                     error:
                         "Gemini quota exceeded. Generation was skipped without publishing incomplete content.",
                 },
@@ -52,7 +59,7 @@ async function handleGenerate(request: NextRequest) {
             );
         }
 
-        return NextResponse.json({ success: true, ...result });
+        return NextResponse.json({ success: true, ...result, specialDates });
     } catch (error) {
         const quotaExceeded =
             error instanceof GeminiQuotaError || isGeminiQuotaError(error);

@@ -41,6 +41,7 @@ export const navGroups: { label: string; items: NavItem[] }[] = [
     items: [
       { label: "AI Content", href: "/content", icon: Sparkles },
       { label: "Content Calendar", href: "/calendar", icon: CalendarDays },
+      { label: "Special Dates", href: "/special-dates", icon: CalendarDays },
       { label: "Published Posts", href: "/published", icon: Send },
       { label: "Topic Manager", href: "/topics", icon: Tags },
     ],

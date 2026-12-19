@@ -3,6 +3,7 @@ import { Automation } from "@/models/Automation";
 import { Post } from "@/models/Post";
 import { ImageAsset } from "@/models/ImageAsset";
 import { generateTechPostWithGemini, getAISettings } from "./gemini";
+import { TextProviderError } from "./ai/text-generation/errors";
 import {
   buildCloudflareTechPrompt,
   generateDailyImageWithBackoff,
@@ -26,6 +27,10 @@ export interface AutomationTestResult {
   title?: string;
   topic?: string;
   category?: string;
+  provider?: string;
+  model?: string;
+  usedFallback?: boolean;
+  fallbackFrom?: string | null;
   imageUrl?: string;
   facebookPostId?: string;
   facebookPermalink?: string;
@@ -53,6 +58,10 @@ export async function runAutomationTest(options: {
     publishingStatus: options.publishToFacebook ? "Pending" : "Skipped",
   });
 
+  const settings = await getAISettings();
+  const primaryProvider = settings.primaryTextProvider || "openrouter";
+  const primaryModel = settings.primaryTextModel || settings.textModel || "";
+
   let generated;
   try {
     await tracker.startStep("topic_selection");
@@ -67,6 +76,14 @@ export async function runAutomationTest(options: {
       topicSelectionMode: generated.topicSelectionMode,
       selectionDay: generated.selectionDay,
     });
+    await tracker.setProviderContext({
+      primaryProvider,
+      primaryModel,
+      aiProvider: generated.provider,
+      aiModel: generated.model,
+      usedFallback: Boolean(generated.usedFallback),
+      fallbackFrom: generated.fallbackFrom || null,
+    });
 
     await tracker.completeStep("topic_selection", "Success", {
       details: `${generated.category} · ${generated.topic} (${generated.topicSelectionMode})`,
@@ -77,19 +94,26 @@ export async function runAutomationTest(options: {
         : `${generated.sourceUrls.length} grounded source(s)`,
     });
     await tracker.completeStep("gemini_content", "Success", {
-      details: generated.title,
+      details: `${generated.title} (${generated.provider}/${generated.model}${generated.usedFallback ? " · fallback" : ""})`,
     });
   } catch (err) {
     const classified = classifyExecutionError(err, "gemini");
+    const msg = err instanceof TextProviderError && (err.kind === "auth" || err.kind === "invalid_request")
+      ? `AI provider configuration error (${err.provider}): ${err.message}`
+      : classified.message;
+    await tracker.setProviderContext({
+      primaryProvider,
+      primaryModel,
+    });
     await tracker.completeStep("gemini_content", "Failed", {
-      error: classified.message,
+      error: msg,
     });
     await tracker.skipRemainingSteps("Aborted after Gemini failure.");
     await tracker.finish({
       status: "Failed",
       publishingStatus: options.publishToFacebook ? "Failed" : "Skipped",
       errorProvider: classified.provider,
-      errorMessage: classified.message,
+      errorMessage: msg,
       errorDetails: classified.details,
     });
 
@@ -98,12 +122,11 @@ export async function runAutomationTest(options: {
       executionId: tracker.executionId,
       mode: jobType,
       errorProvider: classified.provider,
-      error: classified.message,
+      error: msg,
     };
   }
 
   let uploaded: { imageUrl: string; cloudinaryPublicId: string };
-  const settings = await getAISettings();
   const modelName =
     process.env.CLOUDFLARE_IMAGE_MODEL ||
     settings.imageModel ||
@@ -198,6 +221,10 @@ export async function runAutomationTest(options: {
       scheduledAt: null,
       generatedAt: new Date(),
       isTest: true,
+      aiProvider: generated.provider,
+      aiModel: generated.model,
+      usedFallback: Boolean(generated.usedFallback),
+      fallbackFrom: generated.fallbackFrom || null,
     });
 
     await ImageAsset.create({
@@ -276,6 +303,10 @@ export async function runAutomationTest(options: {
       title: post.title,
       topic: post.topic,
       category: post.category,
+      provider: generated.provider,
+      model: generated.model,
+      usedFallback: Boolean(generated.usedFallback),
+      fallbackFrom: generated.fallbackFrom || null,
       imageUrl: post.imageUrl,
     };
   }
@@ -314,6 +345,10 @@ export async function runAutomationTest(options: {
       title: post.title,
       topic: post.topic,
       category: post.category,
+      provider: generated.provider,
+      model: generated.model,
+      usedFallback: Boolean(generated.usedFallback),
+      fallbackFrom: generated.fallbackFrom || null,
       imageUrl: post.imageUrl,
       facebookPostId: published.post.facebookPostId,
       facebookPermalink: published.post.facebookPermalink,

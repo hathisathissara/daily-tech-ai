@@ -50,6 +50,10 @@ interface PostItem {
   scheduledAt?: string | null;
   facebookPostId?: string;
   facebookPermalink?: string;
+  aiProvider?: "gemini" | "groq" | "openrouter";
+  aiModel?: string;
+  usedFallback?: boolean;
+  fallbackFrom?: "gemini" | "groq" | "openrouter" | null;
   createdAt: string;
 }
 
@@ -540,6 +544,15 @@ export default function ContentPage() {
                       Topic: <span className="text-ink-2">{post.topic}</span>
                     </p>
                   )}
+                  {post.aiProvider && (
+                    <p className="truncate font-mono text-[10px] text-ink-3" title={`${post.aiProvider}/${post.aiModel || ""}`}>
+                      AI: <span className="text-ink-2">{post.aiProvider}</span>
+                      {post.aiModel ? `/${post.aiModel}` : ""}
+                      {post.usedFallback ? (
+                        <span className="ml-1 text-warning">(Fallback)</span>
+                      ) : null}
+                    </p>
+                  )}
                   <h3 className="line-clamp-2 text-sm font-semibold leading-snug text-ink">
                     {post.title}
                   </h3>
@@ -654,6 +667,13 @@ export default function ContentPage() {
                 {selectedPost.topic && (
                   <span className="rounded-md bg-surface-2 px-2 py-0.5 text-[11px] text-ink-3 ring-1 ring-line">
                     Topic: <span className="text-ink-2">{selectedPost.topic}</span>
+                  </span>
+                )}
+                {selectedPost.aiProvider && (
+                  <span className="rounded-md bg-surface-2 px-2 py-0.5 font-mono text-[10px] text-ink-2 ring-1 ring-line">
+                    {selectedPost.aiProvider}
+                    {selectedPost.aiModel ? `/${selectedPost.aiModel}` : ""}
+                    {selectedPost.usedFallback ? " (Fallback)" : ""}
                   </span>
                 )}
               </div>

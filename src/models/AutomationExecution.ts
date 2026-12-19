@@ -14,10 +14,14 @@ export type ExecutionJobType =
   | "publish"
   | "recovery"
   | "test_run"
-  | "publish_test";
+  | "publish_test"
+  | "special_date_generate"
+  | "special_date_publish";
 
 export type ExecutionErrorProvider =
   | "gemini"
+  | "groq"
+  | "openrouter"
   | "cloudflare"
   | "cloudinary"
   | "facebook"
@@ -47,6 +51,12 @@ export interface IAutomationExecution extends Document {
   selectedCategory?: string;
   topicSelectionMode?: "weekly" | "random";
   selectionDay?: string;
+  primaryProvider?: "gemini" | "groq" | "openrouter";
+  primaryModel?: string;
+  aiProvider?: "gemini" | "groq" | "openrouter";
+  aiModel?: string;
+  usedFallback?: boolean;
+  fallbackFrom?: "gemini" | "groq" | "openrouter" | null;
   postId?: mongoose.Types.ObjectId | null;
   steps: IExecutionStep[];
   startedAt: Date;
@@ -85,7 +95,7 @@ const AutomationExecutionSchema = new Schema<IAutomationExecution>(
     executionId: { type: String, required: true, unique: true, index: true },
     jobType: {
       type: String,
-      enum: ["generate", "publish", "recovery", "test_run", "publish_test"],
+      enum: ["generate", "publish", "recovery", "test_run", "publish_test", "special_date_generate", "special_date_publish"],
       required: true,
       index: true,
     },
@@ -111,6 +121,22 @@ const AutomationExecutionSchema = new Schema<IAutomationExecution>(
       enum: ["weekly", "random"],
     },
     selectionDay: { type: String, default: "" },
+    primaryProvider: {
+      type: String,
+      enum: ["gemini", "groq", "openrouter"],
+    },
+    primaryModel: { type: String, default: "" },
+    aiProvider: {
+      type: String,
+      enum: ["gemini", "groq", "openrouter"],
+    },
+    aiModel: { type: String, default: "" },
+    usedFallback: { type: Boolean, default: false },
+    fallbackFrom: {
+      type: String,
+      enum: ["gemini", "groq", "openrouter"],
+      default: null,
+    },
     postId: {
       type: Schema.Types.ObjectId,
       ref: "Post",
@@ -123,7 +149,7 @@ const AutomationExecutionSchema = new Schema<IAutomationExecution>(
     durationMs: { type: Number, default: null },
     errorProvider: {
       type: String,
-      enum: ["gemini", "cloudflare", "cloudinary", "facebook", "database", "system"],
+      enum: ["gemini", "groq", "openrouter", "cloudflare", "cloudinary", "facebook", "database", "system"],
       default: null,
     },
     errorMessage: { type: String, default: "" },
